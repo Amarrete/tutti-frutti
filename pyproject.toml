@@ -1,6 +1,6 @@
 [project]
 name = "tutti-frutti"
-version = "0.1.0"
+version = "0.2.0"
 description = "Tutti Frutti online para jugar entre amigos: servidor Python y cliente web"
 requires-python = ">=3.12"
 dependencies = []
