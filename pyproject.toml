@@ -1,0 +1,29 @@
+[project]
+name = "tutti-frutti"
+version = "0.1.0"
+description = "Tutti Frutti online para jugar entre amigos: servidor Python y cliente web"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff", "httpx"]
+servidor = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "websockets>=12", "httpx>=0.27", "spylls>=0.1.7"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+filterwarnings = ["ignore::DeprecationWarning:starlette.*", "ignore:Using `httpx` with `starlette.testclient`"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

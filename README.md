@@ -1,0 +1,64 @@
+# Tutti Frutti
+
+El Tutti Frutti de siempre, para jugar online entre amigos desde el navegador. Servidor en Python (FastAPI + WebSockets); el cliente web en Svelte viene en el paso 3.
+
+Las reglas y el diseño están en el documento "Tutti Frutti: reglas y diseño".
+
+> Estado: paso 2 — motor del juego, puntaje, salas en vivo y validación (Democracia, Ollama y diccionario), con tests. Falta la interfaz web.
+
+## Uso
+
+```bash
+pip install -e ".[dev,servidor]"
+python herramientas/bajar_diccionarios.py      # Hunspell de LibreOffice, español (AR) e inglés (US)
+
+pytest                                          # motor, puntaje, draft, validadores y servidor
+python herramientas/probar_ollama.py --ollama http://192.168.1.94:11434   # qué modelo juzga mejor
+
+# servidor (en la LAN: http://<ip-de-esta-pc>:8000; la API se documenta sola en /docs)
+python -m tutti_frutti.servidor --ollama http://192.168.1.94:11434
+```
+
+Opciones del servidor: `--puerto`, `--ollama URL` (o `no`), `--ollama-modelo` (si no, elige el primero instalado de una lista de preferidos), `--diccionarios CARPETA`. También las variables `TUTTI_OLLAMA` y `TUTTI_OLLAMA_MODELO`.
+
+## Cómo se juega contra la API
+
+1. `POST /api/salas` con `{"nombre": "Hugo", "config": {...}}` crea la sala; el que la crea es el game master. Devuelve `codigo`, `jugador` y `token`.
+2. `POST /api/salas/{codigo}/jugadores` con `{"nombre": "Gaby"}` suma un jugador (solo antes de empezar).
+3. Cada jugador abre `ws://<servidor>/ws/{codigo}?token=...`. Con cada cambio llega `{"tipo": "estado", ...}` con lo que ese jugador puede ver; los errores llegan como `{"tipo": "error", "mensaje": ...}`. El token sirve para reconectarse si se recarga la página.
+
+Mensajes que manda el cliente:
+
+| tipo | datos | quién |
+| --- | --- | --- |
+| `empezar` | | game master |
+| `sacar` | `jugador` | game master, antes de empezar |
+| `elegir` | `categoria` (id del banco) | draft |
+| `escribir` | `categoria`, `textos` (lista; en clásico solo cuenta la primera) | durante la escritura |
+| `basta` | | durante la escritura |
+| `votar` | `clave` ([jugador, categoría, índice]), `valida` | validación |
+| `impugnar` | `clave` | validación con Ollama o diccionario |
+| `listo` | | validación (cuando todos los conectados están listos, se puntúa) |
+| `cerrar_validacion` | | game master |
+| `siguiente` | | game master, en resultados |
+| `revancha` | | game master, al final |
+
+Opciones de `config` (todas con valor por defecto, ver `src/tutti_frutti/config.py`): `idioma_palabras` (es, en, ambos), `respuestas` (clasico, moderno), `basta` (clasico, moderno), `penalizacion_basta`, `cuenta_regresiva` (0, 3, 5), `validacion` (democracia, ollama, diccionario), `modo_categorias` (lista, draft), `categorias`, `categorias_propias`, `minimo_categorias`, `exceso_draft` (rapidos, game_master, inventar), `vueltas`, `segundos_por_vuelta`, `rondas`, `letras_dificiles`, `gm_juega`.
+
+## Estructura
+
+```
+src/tutti_frutti/
+├── config.py            Opciones de la sala
+├── categorias.py        Banco de categorías en español e inglés
+├── letras.py            Letras de la rueda según el idioma
+├── textos.py            Tildes opcionales, mayúsculas y espacios
+├── puntaje.py           20 / 10 / 5 / 0, modo moderno y penalización del Basta
+├── partida.py           La partida: fases, draft, rondas, reloj de arena, votos
+├── validacion/          Prechequeo, Democracia, Ollama y diccionario (Hunspell)
+└── servidor/            FastAPI: salas, WebSockets y el reloj de cada sala
+herramientas/            Bajar diccionarios, comparar modelos de Ollama
+tests/
+```
+
+Las salas viven en memoria: si se reinicia el servidor, las partidas en curso se pierden. Una sala sin nadie conectado se borra a las 6 horas.

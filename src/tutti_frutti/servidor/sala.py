@@ -1,0 +1,181 @@
+"""Una sala en vivo: la partida, las conexiones de cada jugador y el reloj que la hace avanzar."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import secrets
+import time
+from typing import Any
+
+from fastapi import WebSocket
+
+from ..categorias import POR_ID, Categoria
+from ..config import Config
+from ..partida import ErrorJuego, Jugador, Partida
+from ..puntaje import Clave
+from ..validacion.diccionario import Diccionarios
+from ..validacion.ollama import JuezOllama
+
+bitacora = logging.getLogger("uvicorn.error")
+
+LETRAS_CODIGO = "ABCDEFGHJKLMNPQRSTUVWXYZ"  # sin I ni O, que se confunden con 1 y 0
+TICK = 0.25
+
+
+class Sala:
+    def __init__(self, codigo: str, config: Config, juez: JuezOllama | None, diccionarios: Diccionarios | None):
+        self.codigo = codigo
+        self.partida = Partida(config)
+        self.juez = juez
+        self.diccionarios = diccionarios
+        self.conexiones: dict[str, set[WebSocket]] = {}
+        self.lock = asyncio.Lock()
+        self.ultima_actividad = time.time()
+        self._reloj: asyncio.Task | None = None
+        self._validacion: asyncio.Task | None = None
+
+    # ------------------------------------------------------------ conexiones
+
+    async def conectar(self, jugador: Jugador, ws: WebSocket) -> None:
+        self.conexiones.setdefault(jugador.id, set()).add(ws)
+        jugador.conectado = True
+        self._arrancar_reloj()
+        await self.difundir()
+
+    async def desconectar(self, jugador: Jugador, ws: WebSocket) -> None:
+        self.conexiones.get(jugador.id, set()).discard(ws)
+        if not self.conexiones.get(jugador.id):
+            jugador.conectado = False
+            await self.difundir()
+
+    async def difundir(self) -> None:
+        self.ultima_actividad = time.time()
+        for jugador_id, sockets in list(self.conexiones.items()):
+            if not sockets:
+                continue
+            vista = {"tipo": "estado", **self.partida.vista(jugador_id)}
+            for ws in list(sockets):
+                try:
+                    await ws.send_json(vista)
+                except Exception:  # la conexión se cayó; la limpia desconectar()
+                    sockets.discard(ws)
+
+    # ------------------------------------------------------------ mensajes
+
+    async def manejar(self, jugador: Jugador, mensaje: dict[str, Any]) -> None:
+        p = self.partida
+        tipo = mensaje.get("tipo")
+        async with self.lock:
+            match tipo:
+                case "empezar":
+                    p.empezar(jugador.id)
+                case "sacar":
+                    p.sacar_jugador(jugador.id, str(mensaje.get("jugador")))
+                case "elegir":
+                    p.elegir_categoria(jugador.id, str(mensaje.get("categoria")))
+                case "escribir":
+                    textos = mensaje.get("textos")
+                    if not isinstance(textos, list):
+                        raise ErrorJuego("Faltan los textos")
+                    p.escribir(jugador.id, str(mensaje.get("categoria")), [str(t) for t in textos])
+                case "basta":
+                    p.cantar_basta(jugador.id)
+                case "votar":
+                    p.votar(jugador.id, mensaje.get("clave"), bool(mensaje.get("valida")))
+                case "impugnar":
+                    p.impugnar(jugador.id, mensaje.get("clave"))
+                case "listo":
+                    p.listo(jugador.id)
+                case "cerrar_validacion":
+                    p.cerrar_validacion(jugador.id)
+                case "siguiente":
+                    p.siguiente(jugador.id)
+                case "revancha":
+                    p.revancha(jugador.id)
+                case _:
+                    raise ErrorJuego("Mensaje desconocido")
+            self._revisar_validacion()
+        await self.difundir()
+
+    # ------------------------------------------------------------ tiempo y validación automática
+
+    def _arrancar_reloj(self) -> None:
+        if self._reloj is None or self._reloj.done():
+            self._reloj = asyncio.create_task(self._latir())
+
+    async def _latir(self) -> None:
+        while any(self.conexiones.values()):
+            await asyncio.sleep(TICK)
+            async with self.lock:
+                cambio = self.partida.tick()
+                self._revisar_validacion()
+            if cambio:
+                await self.difundir()
+
+    def _revisar_validacion(self) -> None:
+        if self.partida.validando and (self._validacion is None or self._validacion.done()):
+            self._validacion = asyncio.create_task(self._validar())
+
+    async def _validar(self) -> None:
+        p = self.partida
+        ronda = p.ronda
+        veredictos: dict[Clave, bool | None] = {}
+        try:
+            for categoria_id, pendientes in p.pendientes_automaticos().items():
+                categoria = self._categoria(categoria_id)
+                textos = [texto for _, texto in pendientes]
+                if p.config.validacion == "ollama" and self.juez is not None:
+                    nombre = categoria.nombre("en" if p.config.idioma_palabras == "en" else "es")
+                    resultado = await self.juez.juzgar(nombre, p.letra or "", p.config.idioma_palabras, textos)
+                elif p.config.validacion == "diccionario" and self.diccionarios is not None:
+                    resultado = await asyncio.to_thread(
+                        lambda c=categoria, ts=textos: [
+                            self.diccionarios.juzgar(t, c, p.config.idioma_palabras) for t in ts
+                        ]
+                    )
+                else:
+                    resultado = [None] * len(textos)
+                veredictos.update({clave: v for (clave, _), v in zip(pendientes, resultado, strict=True)})
+        except Exception:
+            bitacora.exception("Falló la validación automática; todo pasa a votación")
+            veredictos = {}
+        async with self.lock:
+            if p.ronda == ronda and p.fase == "validacion":
+                p.aplicar_veredictos(veredictos)
+        await self.difundir()
+
+    def _categoria(self, categoria_id: str) -> Categoria:
+        for categoria in self.partida.categorias:
+            if categoria.id == categoria_id:
+                return categoria
+        return POR_ID[categoria_id]
+
+
+class Salas:
+    def __init__(self, juez: JuezOllama | None = None, diccionarios: Diccionarios | None = None):
+        self.juez = juez
+        self.diccionarios = diccionarios
+        self.salas: dict[str, Sala] = {}
+
+    def crear(self, config: Config) -> Sala:
+        self.limpiar()
+        while True:
+            codigo = "".join(secrets.choice(LETRAS_CODIGO) for _ in range(4))
+            if codigo not in self.salas:
+                break
+        sala = Sala(codigo, config, self.juez, self.diccionarios)
+        self.salas[codigo] = sala
+        return sala
+
+    def buscar(self, codigo: str) -> Sala | None:
+        return self.salas.get(codigo.strip().upper())
+
+    def limpiar(self, horas: float = 6) -> None:
+        """Borra las salas sin nadie conectado y sin movimiento hace `horas`."""
+        limite = time.time() - horas * 3600
+        for codigo, sala in list(self.salas.items()):
+            if sala.ultima_actividad < limite and not any(sala.conexiones.values()):
+                with contextlib.suppress(KeyError):
+                    del self.salas[codigo]
