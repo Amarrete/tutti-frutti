@@ -109,10 +109,10 @@ def crear_app(
     async def conexion(ws: WebSocket, codigo: str, token: str = "") -> None:
         sala = salas.buscar(codigo)
         jugador = sala.partida.por_token(token) if sala and token else None
+        await ws.accept()  # cerrar antes de aceptar le llega al navegador como 403, sin el código
         if sala is None or jugador is None:
-            await ws.close(code=4404)
+            await ws.close(code=4404)  # la sala ya no existe (p. ej. se reinició el servidor)
             return
-        await ws.accept()
         await sala.conectar(jugador, ws)
         try:
             while True:
