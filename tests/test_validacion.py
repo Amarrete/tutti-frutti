@@ -39,9 +39,10 @@ def test_diccionario_tildes_opcionales_y_faltas():
     assert d.juzgar("Ballena", animal, "es")
     assert d.juzgar("pinguino", animal, "es")  # pingüino
     assert d.juzgar("Peru", POR_ID["cosa"], "es")  # Perú sin tilde
-    assert d.juzgar("Vanana", POR_ID["fruta_verdura"], "es") is False
+    assert d.juzgar("Vanana", POR_ID["fruta_verdura"], "es") is None  # no está: a votación
     assert d.juzgar("Brasil", pais, "es") is None  # nombre propio: a votación
-    assert d.juzgar("Whale", animal, "es") is False
+    assert d.existe("Vanana", "es") is False
+    assert d.existe("Whale", "es") is False
     assert d.juzgar("Whale", animal, "ambos")
     assert d.juzgar("oso hormiguero", animal, "es")
 
@@ -77,3 +78,25 @@ def test_juez_ollama_caido_manda_todo_a_votacion():
 
     juez = JuezOllama("http://ollama", modelo="x", transporte=httpx.MockTransport(caido))
     assert asyncio.run(juez.juzgar("Fruta", "B", "es", ["Banana", "Batata"])) == [None, None]
+
+
+@pytest.mark.skipif(not (CARPETA / "es_AR.dic").exists(), reason="faltan los diccionarios")
+def test_ollama_con_diccionario_solo_juzga_la_categoria():
+    from tutti_frutti.config import Config
+    from tutti_frutti.servidor.sala import Sala
+
+    preguntas = []
+
+    class JuezFalso:
+        async def juzgar(self, categoria, letra, idioma, palabras, solo_categoria=False):
+            preguntas.append((palabras, solo_categoria))
+            return [p not in ("Vanana", "Batido") for p in palabras]
+
+    sala = Sala("ABCD", Config(validacion="ollama"), JuezFalso(), Diccionarios(CARPETA))
+    sala.partida.letra = "B"
+    resultado = asyncio.run(sala._con_ollama(POR_ID["fruta_verdura"], ["Banana", "Vanana", "Batido"]))
+    assert resultado == [True, False, False]
+    # lo que está en el diccionario: solo la categoría; lo que no está: el modelo juzga todo
+    assert preguntas == [(["Banana", "Batido"], True), (["Vanana"], False)]
+    asyncio.run(sala._con_ollama(POR_ID["pais"], ["Brasil"]))
+    assert preguntas[-1] == (["Brasil"], False)  # nombres propios: el modelo juzga todo

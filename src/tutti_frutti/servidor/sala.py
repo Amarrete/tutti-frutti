@@ -127,8 +127,7 @@ class Sala:
                 categoria = self._categoria(categoria_id)
                 textos = [texto for _, texto in pendientes]
                 if p.config.validacion == "ollama" and self.juez is not None:
-                    nombre = categoria.nombre("en" if p.config.idioma_palabras == "en" else "es")
-                    resultado = await self.juez.juzgar(nombre, p.letra or "", p.config.idioma_palabras, textos)
+                    resultado = await self._con_ollama(categoria, textos)
                 elif p.config.validacion == "diccionario" and self.diccionarios is not None:
                     resultado = await asyncio.to_thread(
                         lambda c=categoria, ts=textos: [
@@ -146,6 +145,26 @@ class Sala:
                 p.aplicar_veredictos(veredictos)
         await self.difundir()
 
+    async def _con_ollama(self, categoria: Categoria, textos: list[str]) -> list[bool | None]:
+        """Primero el diccionario, después Ollama.
+
+        Lo que está en el diccionario ya está bien escrito (con tildes opcionales): al modelo solo se le
+        pregunta la categoría. Lo que no está (nombres propios, o palabras que le faltan al diccionario,
+        como "bife" o "palta") lo juzga el modelo completo: ortografía y categoría.
+        """
+        p = self.partida
+        idioma = p.config.idioma_palabras
+        nombre = categoria.nombre("en" if idioma == "en" else "es")
+        letra = p.letra or ""
+        if categoria.propia or self.diccionarios is None or not self.diccionarios.disponible(idioma):
+            return await self.juez.juzgar(nombre, letra, idioma, textos)
+        en_diccionario = await asyncio.to_thread(lambda: [bool(self.diccionarios.existe(t, idioma)) for t in textos])
+        conocidas = [t for t, ok in zip(textos, en_diccionario, strict=True) if ok]
+        desconocidas = [t for t, ok in zip(textos, en_diccionario, strict=True) if not ok]
+        juicio = dict(zip(conocidas, await self.juez.juzgar(nombre, letra, idioma, conocidas, True), strict=True))
+        juicio |= dict(zip(desconocidas, await self.juez.juzgar(nombre, letra, idioma, desconocidas), strict=True))
+        return [juicio.get(t) for t in textos]
+
     def _categoria(self, categoria_id: str) -> Categoria:
         for categoria in self.partida.categorias:
             if categoria.id == categoria_id:
@@ -158,6 +177,7 @@ class Salas:
         self.juez = juez
         self.diccionarios = diccionarios
         self.salas: dict[str, Sala] = {}
+        self._precalentar: asyncio.Task | None = None
 
     def crear(self, config: Config) -> Sala:
         self.limpiar()
@@ -167,6 +187,9 @@ class Salas:
                 break
         sala = Sala(codigo, config, self.juez, self.diccionarios)
         self.salas[codigo] = sala
+        if config.validacion == "ollama" and self.juez is not None:
+            # que el modelo esté cargado para cuando termine la primera ronda
+            self._precalentar = asyncio.get_running_loop().create_task(self.juez.precalentar())
         return sala
 
     def buscar(self, codigo: str) -> Sala | None:

@@ -1,5 +1,9 @@
 """Validación con un modelo local en Ollama.
 
+Si hay diccionario, primero se revisa la ortografía con Hunspell (es más confiable con las faltas
+y las tildes) y al modelo solo se le pregunta si la palabra pertenece a la categoría. Las
+categorías de nombres propios, que el diccionario no conoce, las juzga el modelo completo.
+
 Por categoría, una sola consulta con todas las respuestas: el modelo contesta en JSON si cada
 palabra existe, está bien escrita (las tildes no importan) y pertenece a la categoría. Si tarda
 más de `timeout`, falla o contesta algo que no se entiende, esas respuestas pasan a votación (None).
@@ -9,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 
 import httpx
@@ -39,17 +44,31 @@ ESQUEMA = {
 }
 
 
-def mensajes(categoria: str, letra: str, idioma_palabras: str, palabras: list[str]) -> list[dict[str, str]]:
-    sistema = (
+def mensajes(
+    categoria: str, letra: str, idioma_palabras: str, palabras: list[str], solo_categoria: bool = False
+) -> list[dict[str, str]]:
+    """`solo_categoria`: la ortografía ya la revisó el diccionario; el modelo solo juzga la categoría."""
+    comun = (
         "Sos el juez de un Tutti Frutti (el juego de escribir una palabra por categoría con una letra). "
-        "Para cada palabra decidí si es válida. Es válida solo si cumple TODO: "
-        f"1) es una palabra o nombre real en {IDIOMAS[idioma_palabras]}; "
-        "2) está bien escrita, sin faltas de ortografía (las tildes y las mayúsculas no importan); "
-        f"3) empieza con la letra {letra}; "
-        f'4) pertenece a la categoría "{categoria}". '
-        "Sé justo pero estricto: una palabra mal escrita (por ejemplo 'Vanana' por 'Banana') es inválida. "
-        'Contestá solo con JSON: {"respuestas": [{"palabra": "...", "valida": true}]}, '
-        "en el mismo orden que las palabras."
+        f"Todas las palabras ya empiezan con la letra {letra}: eso no lo tenés que revisar. "
+        "Las tildes y las mayúsculas NO importan nunca: 'Peru' vale igual que 'Perú'. "
+    )
+    if solo_categoria:
+        reglas = (
+            f'Para cada palabra decidí solo si pertenece a la categoría "{categoria}" '
+            f"(en {IDIOMAS[idioma_palabras]}). La ortografía ya fue revisada. Sé generoso: si es un ejemplo "
+            "razonable de la categoría, es válida. "
+        )
+    else:
+        reglas = (
+            "Para cada palabra decidí si es válida. Es válida si cumple las dos cosas: "
+            f"1) es una palabra o nombre real en {IDIOMAS[idioma_palabras]}, bien escrito (una letra cambiada, "
+            "de más o de menos, como 'Vanana' o 'Perrro', la hace inválida; una tilde de menos no); "
+            f'2) pertenece a la categoría "{categoria}". '
+        )
+    sistema = (
+        comun + reglas + 'Contestá solo con JSON: {"respuestas": [{"palabra": "...", "valida": true}]}, '
+        "con las palabras escritas igual que te las pasé y en el mismo orden."
     )
     lista = "\n".join(f"- {p}" for p in palabras)
     return [
@@ -88,6 +107,7 @@ class JuezOllama:
     timeout: float = 10.0
     transporte: httpx.AsyncBaseTransport | None = None  # para las pruebas
     _modelos: list[str] | None = field(default=None, repr=False)
+    ultimo_contenido: str | None = field(default=None, repr=False)  # lo último que contestó, para depurar
 
     async def modelos(self) -> list[str]:
         if self._modelos is None:
@@ -110,7 +130,26 @@ class JuezOllama:
                     return m
         return instalados[0] if instalados else None
 
-    async def juzgar(self, categoria: str, letra: str, idioma_palabras: str, palabras: list[str]) -> list[bool | None]:
+    async def precalentar(self, timeout: float = 300) -> float | None:
+        """Carga el modelo en la GPU (la primera vez puede tardar minutos). Devuelve los segundos, o None."""
+        modelo = await self.elegido()
+        if modelo is None:
+            return None
+        inicio = time.perf_counter()
+        try:
+            async with httpx.AsyncClient(timeout=timeout, transport=self.transporte) as c:
+                r = await c.post(f"{self.url}/api/generate", json={"model": modelo, "keep_alive": "30m"})
+                r.raise_for_status()
+        except httpx.HTTPError as e:
+            bitacora.warning("No se pudo cargar %s en Ollama: %s", modelo, type(e).__name__)
+            return None
+        segundos = time.perf_counter() - inicio
+        bitacora.info("Modelo %s cargado en Ollama (%.0f s)", modelo, segundos)
+        return segundos
+
+    async def juzgar(
+        self, categoria: str, letra: str, idioma_palabras: str, palabras: list[str], solo_categoria: bool = False
+    ) -> list[bool | None]:
         if not palabras:
             return []
         modelo = await self.elegido()
@@ -118,7 +157,7 @@ class JuezOllama:
             return [None] * len(palabras)
         cuerpo = {
             "model": modelo,
-            "messages": mensajes(categoria, letra, idioma_palabras, palabras),
+            "messages": mensajes(categoria, letra, idioma_palabras, palabras, solo_categoria),
             "format": ESQUEMA,
             "stream": False,
             "think": False,
@@ -132,7 +171,8 @@ class JuezOllama:
                     cuerpo.pop("think")
                     r = await c.post(f"{self.url}/api/chat", json=cuerpo)
                 r.raise_for_status()
-                return interpretar(r.json()["message"]["content"], palabras)
+                self.ultimo_contenido = r.json()["message"]["content"]
+                return interpretar(self.ultimo_contenido, palabras)
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
-            bitacora.warning("Ollama no pudo validar %s: %s", categoria, e)
+            bitacora.warning("Ollama no pudo validar %s: %s %s", categoria, type(e).__name__, e)
             return [None] * len(palabras)

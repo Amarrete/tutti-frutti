@@ -1,8 +1,9 @@
 """Validación por diccionario con Hunspell local (diccionarios de LibreOffice).
 
-Confirma que la palabra exista y esté bien escrita, con tildes opcionales ("Peru" vale por "Perú").
-No sabe si una palabra pertenece a la categoría: para eso los jugadores pueden impugnar.
-Las categorías de nombres propios no se buscan en el diccionario y pasan a votación.
+Si la palabra está (con tildes opcionales: "Peru" vale por "Perú"), es válida; para la categoría,
+los jugadores pueden impugnar. Si no está, pasa a votación: al diccionario le faltan palabras
+("bife", "palta", "brócoli"), así que no alcanza para invalidar. Las categorías de nombres propios
+no se buscan y pasan directo a votación.
 """
 
 from __future__ import annotations
@@ -73,6 +74,6 @@ class Diccionarios:
         return resultado
 
     def juzgar(self, texto: str, categoria: Categoria, idioma_palabras: str) -> bool | None:
-        if categoria.propia:
+        if categoria.propia or not self.existe(texto, idioma_palabras):
             return None
-        return self.existe(texto, idioma_palabras)
+        return True

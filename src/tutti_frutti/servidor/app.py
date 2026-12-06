@@ -6,7 +6,9 @@ por la que llega el estado de la partida y se mandan las jugadas.
 
 from __future__ import annotations
 
+import asyncio
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +40,15 @@ def crear_app(
     diccionarios: Diccionarios | None = None,
     cliente: Path | None = RAIZ / "cliente" / "dist",
 ) -> FastAPI:
-    app = FastAPI(title="Tutti Frutti", version=__version__)
+    @asynccontextmanager
+    async def ciclo(_app: FastAPI):
+        # cargar el modelo de Ollama al arrancar: la primera carga puede tardar un par de minutos
+        tarea = asyncio.create_task(juez.precalentar()) if juez else None
+        yield
+        if tarea:
+            tarea.cancel()
+
+    app = FastAPI(title="Tutti Frutti", version=__version__, lifespan=ciclo)
     salas = Salas(juez, diccionarios)
     app.state.salas = salas
 
@@ -56,7 +66,7 @@ def crear_app(
         return {"banco": [c.publica() for c in BANCO], "clasicas": list(CLASICAS), "minimo": MINIMO, "maximo": MAXIMO}
 
     @app.post("/api/salas")
-    def crear_sala(pedido: SalaPedida) -> dict:
+    async def crear_sala(pedido: SalaPedida) -> dict:
         try:
             config = Config.desde(pedido.config)
         except (ErrorConfig, TypeError) as e:
