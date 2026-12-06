@@ -1,8 +1,9 @@
 <script>
   import { t } from '../lib/idioma.svelte.js';
   import { enviar } from '../lib/juego.svelte.js';
+  import SalirSala from './SalirSala.svelte';
 
-  let { e, yo } = $props();
+  let { e, yo, codigo } = $props();
 
   const ranking = $derived([...e.jugadores].filter((j) => j.juega).sort((a, b) => b.total - a.total));
   const ganadores = $derived(ranking.filter((j) => j.total === ranking[0]?.total));
@@ -25,7 +26,7 @@
   </ol>
   <div class="pie">
     {#if yo?.es_gm}<button class="boton lleno" onclick={() => enviar('revancha')}>{t('revancha')}</button>{/if}
-    <a class="boton" href="#/">{t('salir')}</a>
+    <SalirSala {yo} {codigo} />
   </div>
 </section>
 

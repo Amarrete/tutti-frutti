@@ -128,6 +128,8 @@ def crear_app(
                     await sala.manejar(jugador, mensaje)
                 except ErrorJuego as e:
                     await ws.send_json({"tipo": "error", "mensaje": str(e)})
+                if sala.cerrada or jugador.id not in sala.partida.jugadores:
+                    break  # salió, lo sacaron o cerró la sala: el socket ya está cerrado
         except WebSocketDisconnect:
             pass
         finally:

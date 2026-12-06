@@ -114,6 +114,15 @@ class Partida:
             raise ErrorJuego("El game master no se puede sacar a sí mismo")
         self.jugadores.pop(jugador_id, None)
 
+    def salir(self, jugador_id: str) -> None:
+        """Un jugador (no el game master) deja la sala antes de empezar o al terminar."""
+        jugador = self._jugador(jugador_id)
+        if jugador.es_gm:
+            raise ErrorJuego("El game master cierra la sala, no sale")
+        if self.fase not in ("espera", "final"):
+            raise ErrorJuego("No se puede salir en medio de la partida")
+        del self.jugadores[jugador_id]
+
     @property
     def activos(self) -> list[Jugador]:
         return [j for j in self.jugadores.values() if j.juega]

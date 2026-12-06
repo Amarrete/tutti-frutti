@@ -42,6 +42,7 @@ class Sala:
         self.conexiones: dict[str, set[WebSocket]] = {}
         self.lock = asyncio.Lock()
         self.ultima_actividad = time.time()
+        self.cerrada = False
         self._reloj: asyncio.Task | None = None
         self._validacion: asyncio.Task | None = None
 
@@ -55,7 +56,7 @@ class Sala:
 
     async def desconectar(self, jugador: Jugador, ws: WebSocket) -> None:
         self.conexiones.get(jugador.id, set()).discard(ws)
-        if not self.conexiones.get(jugador.id):
+        if not self.conexiones.get(jugador.id) and not self.cerrada:
             jugador.conectado = False
             await self.difundir()
 
@@ -103,13 +104,28 @@ class Sala:
                     p.siguiente(jugador.id)
                 case "revancha":
                     p.revancha(jugador.id)
+                case "salir":
+                    if jugador.es_gm:
+                        self.cerrada = True
+                    else:
+                        p.salir(jugador.id)
                 case "terminar":
                     p.terminar(jugador.id)
                 case _:
                     raise ErrorJuego("Mensaje desconocido")
             self._revisar_validacion()
             await self._recordar()
+        await self._echar()
         await self.difundir()
+
+    async def _echar(self) -> None:
+        """Cierra (código 4404) las conexiones de quien ya no está, o de todos si se cerró la sala."""
+        for jugador_id, sockets in list(self.conexiones.items()):
+            if self.cerrada or jugador_id not in self.partida.jugadores:
+                del self.conexiones[jugador_id]
+                for ws in list(sockets):
+                    with contextlib.suppress(Exception):
+                        await ws.close(code=4404)
 
     async def _recordar(self) -> None:
         """Al cerrar una ronda, guarda en la memoria cómo terminó cada respuesta."""
@@ -240,7 +256,12 @@ class Salas:
         return sala
 
     def buscar(self, codigo: str) -> Sala | None:
-        return self.salas.get(codigo.strip().upper())
+        codigo = codigo.strip().upper()
+        sala = self.salas.get(codigo)
+        if sala is not None and sala.cerrada:
+            del self.salas[codigo]
+            return None
+        return sala
 
     def limpiar(self, horas: float = 6) -> None:
         """Borra las salas sin nadie conectado y sin movimiento hace `horas`."""

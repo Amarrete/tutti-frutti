@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { borrarRondas } from '../lib/hojas.js';
   import { enviar } from '../lib/juego.svelte.js';
+  import SalirSala from './SalirSala.svelte';
 
   let { e, yo, codigo } = $props();
 
@@ -61,9 +62,13 @@
   {:else}
     <p class="a-mano esperando">{t('esperando_gm')}</p>
   {/if}
+  <div class="pie"><SalirSala {yo} {codigo} /></div>
 </section>
 
 <style>
+  .pie {
+    margin-top: 18px;
+  }
   .espera {
     display: grid;
     gap: 6px;

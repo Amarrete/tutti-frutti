@@ -58,7 +58,7 @@
       {:else if e.fase === 'resultados'}
         <Resultados {e} {yo} {codigo} />
       {:else if e.fase === 'final'}
-        <Final {e} {yo} />
+        <Final {e} {yo} {codigo} />
       {/if}
     </div>
     <aside>
