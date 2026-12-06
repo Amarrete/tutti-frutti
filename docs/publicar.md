@@ -127,29 +127,34 @@ Los WebSockets pasan por el túnel sin configurar nada. Abrí `https://tutti.hug
 
 Igual que en el truco: sin IPv6, y el contenedor solo sale a internet, a Ollama y al DNS.
 
-1. En el contenedor:
-   ```bash
-   cat > /etc/sysctl.d/90-sin-ipv6.conf <<'EOF2'
-   net.ipv6.conf.all.disable_ipv6 = 1
-   net.ipv6.conf.default.disable_ipv6 = 1
-   EOF2
-   sysctl --system
-   ```
-   Y en Proxmox, en *Network → net0*: **IPv6: Static**, vacío, y tildá **Firewall**.
-2. En el nodo, `/etc/pve/firewall/<ID del contenedor>.fw`:
-   ```
-   [OPTIONS]
-   enable: 1
-   policy_in: DROP
-   policy_out: ACCEPT
+**Sin IPv6**, en el contenedor (copialo sin sangría: el `EOF2` tiene que quedar al principio de la línea):
 
-   [RULES]
-   IN SSH(ACCEPT) -source 192.168.1.0/24 # admin desde la LAN
-   OUT ACCEPT -dest 192.168.1.94 -p tcp -dport 11434 # Ollama
-   OUT DNS(ACCEPT) -dest 192.168.1.242 # DNS
-   OUT DROP -dest 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 # resto de la red local
-   ```
-   El DNS es el `nameserver` de `/etc/resolv.conf` del contenedor; el DROP va último.
+```bash
+cat > /etc/sysctl.d/90-sin-ipv6.conf <<'EOF2'
+net.ipv6.conf.all.disable_ipv6 = 1
+net.ipv6.conf.default.disable_ipv6 = 1
+EOF2
+sysctl --system
+```
+
+Y en Proxmox, en *Network → net0*: **IPv6: Static**, vacío, y tildá **Firewall**.
+
+**Las reglas**, en el nodo, `/etc/pve/firewall/<ID del contenedor>.fw`:
+
+```
+[OPTIONS]
+enable: 1
+policy_in: DROP
+policy_out: ACCEPT
+
+[RULES]
+IN SSH(ACCEPT) -source 192.168.1.0/24 # admin desde la LAN
+OUT ACCEPT -dest 192.168.1.94 -p tcp -dport 11434 # Ollama
+OUT DNS(ACCEPT) -dest 192.168.1.242 # DNS
+OUT DROP -dest 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 # resto de la red local
+```
+
+El DNS es el `nameserver` de `/etc/resolv.conf` del contenedor; el DROP va último.
 
 Para probarlo, desde el contenedor:
 
