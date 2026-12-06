@@ -63,7 +63,7 @@ Si querés llevarte las palabras que ya juzgó, copiá `C:\Development\Python\tu
 
 ```bash
 TUTTI_OLLAMA=http://192.168.1.94:11434
-# TUTTI_OLLAMA_MODELO=llama3.1:8b
+TUTTI_OLLAMA_MODELO=llama3.1:8b
 ```
 
 `/etc/systemd/system/tutti-frutti.service`:
