@@ -7,3 +7,4 @@ venv/
 diccionarios/*.dic
 diccionarios/*.aff
 cliente/node_modules/
+datos/*.sqlite

@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from .. import __version__
 from ..categorias import BANCO, CLASICAS, MAXIMO, MINIMO
 from ..config import Config, ErrorConfig
+from ..memoria import Memoria
 from ..partida import ErrorJuego
 from ..validacion.diccionario import Diccionarios
 from ..validacion.ollama import JuezOllama
@@ -39,6 +40,7 @@ def crear_app(
     juez: JuezOllama | None = None,
     diccionarios: Diccionarios | None = None,
     cliente: Path | None = RAIZ / "cliente" / "dist",
+    memoria: Memoria | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def ciclo(_app: FastAPI):
@@ -49,7 +51,7 @@ def crear_app(
             tarea.cancel()
 
     app = FastAPI(title="Tutti Frutti", version=__version__, lifespan=ciclo)
-    salas = Salas(juez, diccionarios)
+    salas = Salas(juez, diccionarios, memoria)
     app.state.salas = salas
 
     @app.get("/api/estado")
@@ -59,6 +61,7 @@ def crear_app(
             "version": __version__,
             "ollama": {"disponible": modelo is not None, "modelo": modelo},
             "diccionario": {i: bool(diccionarios and diccionarios.disponible(i)) for i in ("es", "en", "ambos")},
+            "memoria": memoria.cantidad() if memoria else None,
         }
 
     @app.get("/api/categorias")

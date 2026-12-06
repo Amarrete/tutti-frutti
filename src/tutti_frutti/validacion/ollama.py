@@ -22,8 +22,8 @@ bitacora = logging.getLogger("uvicorn.error")
 
 DEFECTO = "http://localhost:11434"
 # si no se elige modelo: el primero instalado que empiece con alguno de estos (si no, el primero).
-# Hay que confirmarlo con herramientas/probar_ollama.py en la GPU de 8 GB.
-PREFERIDOS = ("qwen3", "qwen2.5", "gemma3", "gemma2", "llama3.1", "mistral-nemo", "llama3.2", "mistral")
+# Orden según herramientas/probar_ollama.py del 5/12 en la GPU de 8 GB: llama3.1:8b acertó 39 de 42.
+PREFERIDOS = ("llama3.1", "qwen2.5", "llama3.2", "gemma2", "gemma4", "qwen3", "mistral-nemo", "mistral")
 NO_SIRVEN = ("embed", "coder", "code")
 
 IDIOMAS = {"es": "español", "en": "inglés", "ambos": "español o inglés (cualquiera de los dos)"}

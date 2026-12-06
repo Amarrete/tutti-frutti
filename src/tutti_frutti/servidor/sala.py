@@ -13,6 +13,7 @@ from fastapi import WebSocket
 
 from ..categorias import POR_ID, Categoria
 from ..config import Config
+from ..memoria import Memoria
 from ..partida import ErrorJuego, Jugador, Partida
 from ..puntaje import Clave
 from ..validacion.diccionario import Diccionarios
@@ -25,11 +26,19 @@ TICK = 0.25
 
 
 class Sala:
-    def __init__(self, codigo: str, config: Config, juez: JuezOllama | None, diccionarios: Diccionarios | None):
+    def __init__(
+        self,
+        codigo: str,
+        config: Config,
+        juez: JuezOllama | None,
+        diccionarios: Diccionarios | None,
+        memoria: Memoria | None = None,
+    ):
         self.codigo = codigo
         self.partida = Partida(config)
         self.juez = juez
         self.diccionarios = diccionarios
+        self.memoria = memoria
         self.conexiones: dict[str, set[WebSocket]] = {}
         self.lock = asyncio.Lock()
         self.ultima_actividad = time.time()
@@ -97,7 +106,28 @@ class Sala:
                 case _:
                     raise ErrorJuego("Mensaje desconocido")
             self._revisar_validacion()
+            await self._recordar()
         await self.difundir()
+
+    async def _recordar(self) -> None:
+        """Al cerrar una ronda, guarda en la memoria cómo terminó cada respuesta."""
+        p = self.partida
+        if not p.confirmadas:
+            return
+        confirmadas, p.confirmadas = p.confirmadas, []
+        if self.memoria is None:
+            return
+        idioma = p.config.idioma_palabras
+
+        def guardar() -> None:
+            for categoria, texto, valida, fuente in confirmadas:
+                if categoria in POR_ID:  # las inventadas por el game master no
+                    self.memoria.guardar(idioma, categoria, texto, valida, fuente)
+
+        try:
+            await asyncio.to_thread(guardar)
+        except Exception:
+            bitacora.exception("No se pudo guardar en la memoria")
 
     # ------------------------------------------------------------ tiempo y validación automática
 
@@ -121,28 +151,37 @@ class Sala:
     async def _validar(self) -> None:
         p = self.partida
         ronda = p.ronda
+        idioma = p.config.idioma_palabras
         veredictos: dict[Clave, bool | None] = {}
+        fuentes: dict[Clave, str] = {}
         try:
             for categoria_id, pendientes in p.pendientes_automaticos().items():
                 categoria = self._categoria(categoria_id)
+                if self.memoria is not None and categoria_id in POR_ID:
+                    recordados = await asyncio.to_thread(
+                        lambda ps=pendientes, c=categoria_id: [self.memoria.buscar(idioma, c, t) for _, t in ps]
+                    )
+                    for (clave, _), v in zip(pendientes, recordados, strict=True):
+                        if v is not None:
+                            veredictos[clave], fuentes[clave] = v, "memoria"
+                    pendientes = [(clave, t) for clave, t in pendientes if clave not in veredictos]
+                if not pendientes:
+                    continue
                 textos = [texto for _, texto in pendientes]
                 if p.config.validacion == "ollama" and self.juez is not None:
                     resultado = await self._con_ollama(categoria, textos)
                 elif p.config.validacion == "diccionario" and self.diccionarios is not None:
                     resultado = await asyncio.to_thread(
-                        lambda c=categoria, ts=textos: [
-                            self.diccionarios.juzgar(t, c, p.config.idioma_palabras) for t in ts
-                        ]
+                        lambda c=categoria, ts=textos: [self.diccionarios.juzgar(t, c, idioma) for t in ts]
                     )
                 else:
                     resultado = [None] * len(textos)
                 veredictos.update({clave: v for (clave, _), v in zip(pendientes, resultado, strict=True)})
         except Exception:
-            bitacora.exception("Falló la validación automática; todo pasa a votación")
-            veredictos = {}
+            bitacora.exception("Falló la validación automática; lo que falta pasa a votación")
         async with self.lock:
             if p.ronda == ronda and p.fase == "validacion":
-                p.aplicar_veredictos(veredictos)
+                p.aplicar_veredictos(veredictos, fuentes)
         await self.difundir()
 
     async def _con_ollama(self, categoria: Categoria, textos: list[str]) -> list[bool | None]:
@@ -173,9 +212,15 @@ class Sala:
 
 
 class Salas:
-    def __init__(self, juez: JuezOllama | None = None, diccionarios: Diccionarios | None = None):
+    def __init__(
+        self,
+        juez: JuezOllama | None = None,
+        diccionarios: Diccionarios | None = None,
+        memoria: Memoria | None = None,
+    ):
         self.juez = juez
         self.diccionarios = diccionarios
+        self.memoria = memoria
         self.salas: dict[str, Sala] = {}
         self._precalentar: asyncio.Task | None = None
 
@@ -185,7 +230,7 @@ class Salas:
             codigo = "".join(secrets.choice(LETRAS_CODIGO) for _ in range(4))
             if codigo not in self.salas:
                 break
-        sala = Sala(codigo, config, self.juez, self.diccionarios)
+        sala = Sala(codigo, config, self.juez, self.diccionarios, self.memoria)
         self.salas[codigo] = sala
         if config.validacion == "ollama" and self.juez is not None:
             # que el modelo esté cargado para cuando termine la primera ronda

@@ -71,6 +71,8 @@ class Partida:
         self.basta_por: str | None = None
         self.respuestas: dict[str, dict[str, list[str]]] = {}
         self.veredictos: dict[Clave, bool | None] = {}  # prechequeo + método automático
+        self.fuentes: dict[Clave, str] = {}  # de dónde salió cada veredicto automático (memoria, ollama...)
+        self.confirmadas: list[tuple[str, str, bool, str]] = []  # (categoría, texto, válida, fuente) para la memoria
         self.descartadas: set[Clave] = set()  # las que el prechequeo ya invalidó
         self.impugnadas: set[Clave] = set()
         self.votacion = Votacion()
@@ -230,6 +232,7 @@ class Partida:
         self.basta_por = None
         self.respuestas = {j.id: {c.id: [] for c in self.categorias} for j in self.activos}
         self.veredictos = {}
+        self.fuentes = {}
         self.descartadas = set()
         self.impugnadas = set()
         self.votacion = Votacion()
@@ -294,11 +297,18 @@ class Partida:
                 pendientes.setdefault(categoria, []).append((clave, self.respuestas[jugador][categoria][i]))
         return pendientes
 
-    def aplicar_veredictos(self, veredictos: dict[Clave, bool | None]) -> None:
+    def aplicar_veredictos(self, veredictos: dict[Clave, bool | None], fuentes: dict[Clave, str] | None = None) -> None:
         for clave, veredicto in veredictos.items():
             if clave in self.veredictos and clave not in self.descartadas:
                 self.veredictos[clave] = veredicto
+                if veredicto is not None:
+                    self.fuentes[clave] = (fuentes or {}).get(clave, self.config.validacion)
         self.validando = False
+
+    def fuente_final(self, clave: Clave) -> str:
+        if self.a_votacion(clave):
+            return "votos" if self.votacion.votos.get(clave) else "aceptada"
+        return self.fuentes.get(clave, self.config.validacion)
 
     def a_votacion(self, clave: Clave) -> bool:
         return clave not in self.descartadas and (self.veredictos.get(clave) is None or clave in self.impugnadas)
@@ -356,6 +366,11 @@ class Partida:
 
     def _puntuar(self) -> None:
         validez = {clave: self.validez(clave) for clave in self.veredictos}
+        self.confirmadas = [
+            (clave[1], self.respuestas[clave[0]][clave[1]][clave[2]], validez[clave], self.fuente_final(clave))
+            for clave in self.veredictos
+            if clave not in self.descartadas
+        ]
         self.hojas = puntuar(
             [j.id for j in self.activos],
             [c.id for c in self.categorias],
@@ -432,6 +447,7 @@ class Partida:
                     "texto": self.respuestas[clave[0]][clave[1]][clave[2]],
                     "descartada": clave in self.descartadas,
                     "automatico": self.veredictos[clave],
+                    "fuente": self.fuentes.get(clave),
                     "impugnada": clave in self.impugnadas,
                     "en_votacion": self.a_votacion(clave),
                     "votos": self.votacion.publica(clave),

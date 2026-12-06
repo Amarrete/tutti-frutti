@@ -19,7 +19,7 @@ python herramientas/probar_ollama.py --ollama http://192.168.1.94:11434   # qué
 python -m tutti_frutti.servidor --ollama http://192.168.1.94:11434
 ```
 
-Opciones del servidor: `--puerto`, `--ollama URL` (o `no`), `--ollama-modelo` (si no, elige el primero instalado de una lista de preferidos), `--diccionarios CARPETA`. También las variables `TUTTI_OLLAMA` y `TUTTI_OLLAMA_MODELO`.
+Opciones del servidor: `--puerto`, `--ollama URL` (o `no`), `--ollama-modelo` (si no, elige el primero instalado de una lista de preferidos; hoy `llama3.1`), `--diccionarios CARPETA`, `--memoria ARCHIVO` (o `no`; por defecto `datos/memoria.sqlite`). También las variables `TUTTI_OLLAMA` y `TUTTI_OLLAMA_MODELO`.
 
 ## Cómo se juega contra la API
 
@@ -53,6 +53,7 @@ src/tutti_frutti/
 ├── categorias.py        Banco de categorías en español e inglés
 ├── letras.py            Letras de la rueda según el idioma
 ├── textos.py            Tildes opcionales, mayúsculas y espacios
+├── memoria.py           Palabras ya juzgadas (SQLite)
 ├── puntaje.py           20 / 10 / 5 / 0, modo moderno y penalización del Basta
 ├── partida.py           La partida: fases, draft, rondas, reloj de arena, votos
 ├── validacion/          Prechequeo, Democracia, Ollama y diccionario (Hunspell)
@@ -60,5 +61,7 @@ src/tutti_frutti/
 herramientas/            Bajar diccionarios, comparar modelos de Ollama
 tests/
 ```
+
+**Memoria de palabras.** Al cerrar cada ronda se guarda en `datos/memoria.sqlite` si cada respuesta terminó válida o inválida, por idioma y categoría (sin tildes ni mayúsculas). Con Ollama o diccionario, primero se busca ahí y solo lo nuevo se consulta. Lo que sale de la memoria se puede impugnar, y si la votación lo cambia, la memoria se corrige.
 
 Las salas viven en memoria: si se reinicia el servidor, las partidas en curso se pierden. Una sala sin nadie conectado se borra a las 6 horas.
