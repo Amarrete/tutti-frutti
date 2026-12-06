@@ -1,10 +1,10 @@
 # Tutti Frutti
 
-El Tutti Frutti de siempre, para jugar online entre amigos desde el navegador. Servidor en Python (FastAPI + WebSockets); el cliente web en Svelte viene en el paso 3.
+El Tutti Frutti de siempre, para jugar online entre amigos desde el navegador. Servidor en Python (FastAPI + WebSockets) y cliente web en Svelte, con la estética de la hoja de cuaderno: rueda de letras, reloj de arena y el sello de ¡Basta!.
 
 Las reglas y el diseño están en el documento "Tutti Frutti: reglas y diseño".
 
-> Estado: paso 2 — motor del juego, puntaje, salas en vivo y validación (Democracia, Ollama y diccionario), con tests. Falta la interfaz web.
+> Estado: pasos 2 y 3 — servidor con validación (Democracia, Ollama, diccionario y memoria) y cliente web en español e inglés. Lo próximo: probar con amigos y publicarlo.
 
 ## Uso
 
@@ -17,6 +17,15 @@ python herramientas/probar_ollama.py --ollama http://192.168.1.94:11434   # qué
 
 # servidor (en la LAN: http://<ip-de-esta-pc>:8000; la API se documenta sola en /docs)
 python -m tutti_frutti.servidor --ollama http://192.168.1.94:11434
+```
+
+Para jugar, desde cualquier PC o celular de la casa se abre `http://<ip-de-esta-pc>:8000`. El cliente ya viene compilado en `cliente/dist/`, así que no hace falta Node. Solo para modificarlo hace falta [Node.js](https://nodejs.org) 20 o más nuevo:
+
+```bash
+cd cliente
+npm install
+npm run dev      # http://localhost:5173 con recarga en vivo (el servidor Python tiene que estar corriendo en el 8000)
+npm run build    # regenera cliente/dist/, que es lo que sirve el servidor
 ```
 
 Opciones del servidor: `--puerto`, `--ollama URL` (o `no`), `--ollama-modelo` (si no, elige el primero instalado de una lista de preferidos; hoy `llama3.1`), `--diccionarios CARPETA`, `--memoria ARCHIVO` (o `no`; por defecto `datos/memoria.sqlite`). También las variables `TUTTI_OLLAMA` y `TUTTI_OLLAMA_MODELO`.
@@ -58,6 +67,7 @@ src/tutti_frutti/
 ├── partida.py           La partida: fases, draft, rondas, reloj de arena, votos
 ├── validacion/          Prechequeo, Democracia, Ollama y diccionario (Hunspell)
 └── servidor/            FastAPI: salas, WebSockets y el reloj de cada sala
+cliente/                 Svelte 5 + Vite (src/) y el compilado que sirve el servidor (dist/)
 herramientas/            Bajar diccionarios, comparar modelos de Ollama
 tests/
 ```

@@ -1,0 +1,211 @@
+/* Hojas de cuaderno sobre la mesa de la cocina: renglones celestes, margen rojo, birome azul. */
+:root {
+  --mesa: #7a5638;
+  --mesa-oscura: #5e4029;
+  --papel: #fbf7ea;
+  --papel-sombra: #e6dcc0;
+  --renglon: #a9c9e8;
+  --margen: #d9534f;
+  --tinta: #27407a;
+  --tinta-suave: #5a6a8f;
+  --lapiz: #4a4a4a;
+  --rojo: #c0392b;
+  --verde: #2e7d4f;
+  --amarillo: #f3d36b;
+  --texto: #2b2a26;
+
+  --f-ui: 'Atkinson Hyperlegible', system-ui, sans-serif;
+  --f-mano: 'Kalam', 'Comic Sans MS', cursive;
+  --f-sello: 'Permanent Marker', 'Kalam', cursive;
+
+  --alto-renglon: 34px;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--f-ui);
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--texto);
+  background-color: var(--mesa);
+  /* vetas de madera */
+  background-image:
+    radial-gradient(ellipse at 30% 20%, rgb(255 255 255 / 0.08), transparent 60%),
+    repeating-linear-gradient(92deg, rgb(0 0 0 / 0.06) 0 3px, transparent 3px 22px),
+    repeating-linear-gradient(88deg, rgb(255 255 255 / 0.04) 0 2px, transparent 2px 37px);
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid var(--amarillo);
+  outline-offset: 2px;
+}
+
+/* Una hoja de cuaderno: renglones y margen. */
+.papel {
+  position: relative;
+  background-color: var(--papel);
+  background-image:
+    linear-gradient(90deg, transparent 47px, var(--margen) 47px 49px, transparent 49px),
+    repeating-linear-gradient(transparent 0 calc(var(--alto-renglon) - 1px), var(--renglon) calc(var(--alto-renglon) - 1px) var(--alto-renglon));
+  background-position: 0 6px;
+  padding: 18px 20px 24px 64px;
+  border-radius: 2px;
+  box-shadow:
+    0 1px 1px rgb(0 0 0 / 0.15),
+    0 10px 24px rgb(0 0 0 / 0.3);
+}
+
+/* agujeritos de carpeta */
+.papel.carpeta::before {
+  content: '';
+  position: absolute;
+  left: 16px;
+  top: 40px;
+  bottom: 40px;
+  width: 14px;
+  background: radial-gradient(circle, var(--mesa-oscura) 6px, transparent 7px) 0 0 / 14px 120px repeat-y;
+  opacity: 0.85;
+}
+
+.a-mano {
+  font-family: var(--f-mano);
+  color: var(--tinta);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--f-mano);
+  color: var(--tinta);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* Botones: lápiz y papel. */
+.boton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4em;
+  min-height: 44px;
+  padding: 0.4em 1.1em;
+  border: 2px solid var(--tinta);
+  border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; /* borde dibujado a mano */
+  background: var(--papel);
+  color: var(--tinta);
+  font-family: var(--f-mano);
+  font-weight: 700;
+  font-size: 1.1rem;
+  text-decoration: none;
+  transition:
+    transform 0.08s,
+    box-shadow 0.08s;
+  box-shadow: 2px 3px 0 var(--tinta);
+}
+
+.boton:active {
+  transform: translate(2px, 3px);
+  box-shadow: 0 0 0 var(--tinta);
+}
+
+.boton:disabled {
+  opacity: 0.45;
+  cursor: default;
+  transform: none;
+}
+
+.boton.lleno {
+  background: var(--tinta);
+  color: var(--papel);
+  box-shadow: 2px 3px 0 #15244a;
+}
+
+.boton.plano {
+  border-color: transparent;
+  box-shadow: none;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 36px;
+  padding: 0.2em 0.5em;
+}
+
+.campo {
+  display: grid;
+  gap: 0.25em;
+}
+
+.campo > span {
+  font-weight: 700;
+}
+
+input[type='text'],
+input[type='number'] {
+  min-height: 44px;
+  padding: 0.3em 0.6em;
+  border: 0;
+  border-bottom: 2px solid var(--tinta-suave);
+  background: transparent;
+  font-family: var(--f-mano);
+  font-size: 1.25rem;
+  color: var(--tinta);
+}
+
+input[type='text']:focus,
+input[type='number']:focus {
+  outline: none;
+  border-bottom-color: var(--tinta);
+  background: rgb(243 211 107 / 0.18);
+}
+
+.nota {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #6b6450;
+}
+
+.error {
+  color: var(--rojo);
+  font-weight: 700;
+}
+
+.oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0s !important;
+    transition-duration: 1ms !important;
+  }
+}
