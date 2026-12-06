@@ -134,3 +134,33 @@ def test_no_se_une_nadie_con_la_partida_empezada_ni_nombres_repetidos(nueva):
     partida.empezar(gm)
     with pytest.raises(ErrorJuego):
         partida.agregar_jugador("Gaby")
+
+
+def test_terminar_en_medio_de_una_ronda(nueva, reloj):
+    partida, (gm, b) = nueva(2, categorias=CINCO, rondas=3)
+    with pytest.raises(ErrorJuego):
+        partida.terminar(gm)  # todavía no empezó
+    partida.empezar(gm)
+    hasta_escritura(partida, reloj)
+    with pytest.raises(ErrorJuego):
+        partida.terminar(b)  # solo el game master
+    partida.terminar(gm)  # sin rondas jugadas: vuelve a la espera
+    assert partida.fase == "espera" and partida.ronda == 0
+
+    partida.empezar(gm)
+    hasta_escritura(partida, reloj)
+    letra = partida.letra
+    llenar(partida, gm, [f"{letra}xxx"] * 5)
+    partida.cantar_basta(gm)
+    reloj.avanzar(10)
+    partida.tick()
+    partida.cerrar_validacion(gm)
+    assert partida.fase == "resultados"
+    total = partida.jugadores[gm].total
+    partida.siguiente(gm)
+    hasta_escritura(partida, reloj)
+    partida.terminar(gm)  # la segunda ronda no cuenta
+    assert partida.fase == "final" and partida.ronda == 1
+    assert partida.jugadores[gm].total == total
+    partida.revancha(gm)
+    assert partida.fase == "espera"

@@ -9,6 +9,10 @@
 
   let nombre = $state(ultimoNombre());
   let codigo = $state(codigoInicial || '');
+  // si la página ya estaba abierta y llega el link de invitación, el código nuevo reemplaza al viejo
+  $effect(() => {
+    if (codigoInicial) codigo = codigoInicial;
+  });
   let config = $state(null);
   let error = $state(null);
   let enviando = $state(false);
@@ -124,6 +128,7 @@
     text-transform: uppercase;
     letter-spacing: 0.3em;
     font-size: 1.8rem;
-    max-width: 8ch;
+    width: 100%;
+    max-width: 12rem; /* entran 4 letras anchas (MWMW) con la letra a mano */
   }
 </style>

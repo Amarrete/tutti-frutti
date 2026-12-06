@@ -1,7 +1,7 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { t } from '../lib/idioma.svelte.js';
-  import { conectar, desconectar, juego } from '../lib/juego.svelte.js';
+  import { conectar, desconectar, enviar, juego } from '../lib/juego.svelte.js';
   import { ir } from '../lib/ruta.svelte.js';
   import { sesionDe } from '../lib/sesion.js';
   import Draft from './Draft.svelte';
@@ -23,6 +23,15 @@
 
   const e = $derived(juego.estado);
   const yo = $derived(e?.jugadores.find((j) => j.id === e.yo));
+  const enCurso = $derived(e && e.fase !== 'espera' && e.fase !== 'final');
+  let confirmando = $state(false);
+  $effect(() => {
+    if (!enCurso) confirmando = false;
+  });
+  function terminar() {
+    confirmando = false;
+    enviar('terminar');
+  }
 </script>
 
 {#if juego.perdida}
@@ -54,6 +63,17 @@
     </div>
     <aside>
       <Jugadores {e} />
+      {#if yo?.es_gm && enCurso}
+        <div class="papel terminar">
+          {#if confirmando}
+            <p>{t('terminar_seguro')}</p>
+            <button class="boton lleno" onclick={terminar}>{t('terminar_si')}</button>
+            <button class="boton plano" onclick={() => (confirmando = false)}>{t('terminar_no')}</button>
+          {:else}
+            <button class="boton plano" onclick={() => (confirmando = true)}>{t('terminar')}</button>
+          {/if}
+        </div>
+      {/if}
     </aside>
   </div>
 {/if}
@@ -72,6 +92,18 @@
     aside {
       order: -1;
     }
+  }
+  aside {
+    display: grid;
+    gap: 14px;
+  }
+  .terminar {
+    display: grid;
+    gap: 8px;
+    justify-items: start;
+  }
+  .terminar p {
+    margin: 0;
   }
   .principal {
     min-width: 0;

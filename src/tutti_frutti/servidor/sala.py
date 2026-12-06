@@ -103,6 +103,8 @@ class Sala:
                     p.siguiente(jugador.id)
                 case "revancha":
                     p.revancha(jugador.id)
+                case "terminar":
+                    p.terminar(jugador.id)
                 case _:
                     raise ErrorJuego("Mensaje desconocido")
             self._revisar_validacion()

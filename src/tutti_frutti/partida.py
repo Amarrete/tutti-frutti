@@ -395,6 +395,26 @@ class Partida:
         else:
             self._iniciar_ronda()
 
+    def terminar(self, por: str) -> None:
+        """El game master corta la partida cuando quiera.
+
+        La ronda en curso (si no llegó a los resultados) no cuenta. Si ya se jugó alguna ronda se va
+        al final con los puntos que haya; si no, se vuelve a la sala de espera.
+        """
+        self._gm(por)
+        if self.fase in ("espera", "final"):
+            raise ErrorJuego("No hay partida en curso")
+        self.validando = False
+        if self.fase != "resultados":
+            self.ronda = len(self.historial)
+            self.hojas = {}
+        if self.historial:
+            self.fase = "final"
+        else:
+            self.fase = "espera"
+            self.categorias = []
+            self.elegidas = {}
+
     def revancha(self, por: str) -> None:
         self._gm(por)
         if self.fase != "final":

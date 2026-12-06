@@ -209,3 +209,9 @@ input[type='number']:focus {
     transition-duration: 1ms !important;
   }
 }
+
+/* un fieldset no se achica por debajo de su contenido salvo que se lo pidan:
+   sin esto, en el celular las opciones se salían de la hoja */
+fieldset {
+  min-width: 0;
+}

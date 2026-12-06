@@ -221,6 +221,7 @@
 <style>
   .config {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
   .corto input {
@@ -260,6 +261,7 @@
   }
   .inventar .campo {
     flex: 1;
+    min-width: 0;
   }
   .numeros {
     display: flex;
