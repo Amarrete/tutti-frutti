@@ -7,6 +7,7 @@ import contextlib
 import logging
 import secrets
 import time
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import WebSocket
@@ -16,6 +17,7 @@ from ..config import Config
 from ..memoria import Memoria
 from ..partida import ErrorJuego, Jugador, Partida
 from ..puntaje import Clave
+from ..registro import Registro
 from ..validacion.diccionario import Diccionarios
 from ..validacion.ollama import JuezOllama
 
@@ -23,6 +25,8 @@ bitacora = logging.getLogger("uvicorn.error")
 
 LETRAS_CODIGO = "ABCDEFGHJKLMNPQRSTUVWXYZ"  # sin I ni O, que se confunden con 1 y 0
 TICK = 0.25
+GRACIA_DESCONEXION = 120  # segundos que se espera a una partida en la que se desconectaron todos
+GRACIA_FINAL = 45  # segundos para mirar el resultado final antes de un reinicio
 
 
 class Sala:
@@ -33,18 +37,40 @@ class Sala:
         juez: JuezOllama | None,
         diccionarios: Diccionarios | None,
         memoria: Memoria | None = None,
+        registro: Registro | None = None,
+        pausadas: Callable[[], bool] = lambda: False,
     ):
         self.codigo = codigo
         self.partida = Partida(config)
         self.juez = juez
         self.diccionarios = diccionarios
         self.memoria = memoria
+        self.registro = registro
+        self.pausadas = pausadas  # True: el servidor se va a reiniciar y no se empiezan partidas
+        self.registrada: int | None = None  # id de la partida en curso en el registro
+        self.creada = time.time()
+        self.empezada = 0.0
+        self.terminada = 0.0
         self.conexiones: dict[str, set[WebSocket]] = {}
         self.lock = asyncio.Lock()
         self.ultima_actividad = time.time()
         self.cerrada = False
         self._reloj: asyncio.Task | None = None
         self._validacion: asyncio.Task | None = None
+
+    @property
+    def con_gente(self) -> bool:
+        return any(self.conexiones.values())
+
+    @property
+    def ocupada(self) -> bool:
+        """Si un reinicio tiene que esperar a esta sala."""
+        if self.cerrada:
+            return False
+        ahora = time.time()
+        if self.partida.en_curso:
+            return self.con_gente or ahora - self.ultima_actividad < GRACIA_DESCONEXION
+        return self.partida.fase == "final" and self.con_gente and ahora - self.terminada < GRACIA_FINAL
 
     # ------------------------------------------------------------ conexiones
 
@@ -80,6 +106,8 @@ class Sala:
         async with self.lock:
             match tipo:
                 case "empezar":
+                    if self.pausadas():
+                        raise ErrorJuego("El servidor se va a reiniciar: por ahora no se empiezan partidas")
                     p.empezar(jugador.id)
                 case "sacar":
                     p.sacar_jugador(jugador.id, str(mensaje.get("jugador")))
@@ -115,6 +143,7 @@ class Sala:
                     raise ErrorJuego("Mensaje desconocido")
             self._revisar_validacion()
             await self._recordar()
+            await self.registrar()
         await self._echar()
         await self.difundir()
 
@@ -126,6 +155,30 @@ class Sala:
                 for ws in list(sockets):
                     with contextlib.suppress(Exception):
                         await ws.close(code=4404)
+
+    async def registrar(self) -> None:
+        """Anota en el registro si la partida empezó, terminó o se cortó."""
+        p = self.partida
+        en_curso = p.en_curso and not self.cerrada
+        if en_curso and not self.empezada:
+            self.empezada = time.time()
+            accion = "empezar"
+        elif self.empezada and not en_curso:
+            self.empezada = 0.0
+            self.terminada = time.time()
+            accion = "terminar" if p.fase == "final" else "cortar"
+        else:
+            return
+        if self.registro is None:
+            return
+        try:
+            if accion == "empezar":
+                self.registrada = await asyncio.to_thread(self.registro.empezar, self.codigo, p)
+            elif self.registrada is not None:
+                pid, self.registrada = self.registrada, None
+                await asyncio.to_thread(getattr(self.registro, accion), pid, p)
+        except Exception:
+            bitacora.exception("No se pudo guardar en el registro de partidas")
 
     async def _recordar(self) -> None:
         """Al cerrar una ronda, guarda en la memoria cómo terminó cada respuesta."""
@@ -235,10 +288,13 @@ class Salas:
         juez: JuezOllama | None = None,
         diccionarios: Diccionarios | None = None,
         memoria: Memoria | None = None,
+        registro: Registro | None = None,
     ):
         self.juez = juez
         self.diccionarios = diccionarios
         self.memoria = memoria
+        self.registro = registro
+        self.pausadas = False  # True: el servidor se va a reiniciar
         self.salas: dict[str, Sala] = {}
         self._precalentar: asyncio.Task | None = None
 
@@ -248,7 +304,7 @@ class Salas:
             codigo = "".join(secrets.choice(LETRAS_CODIGO) for _ in range(4))
             if codigo not in self.salas:
                 break
-        sala = Sala(codigo, config, self.juez, self.diccionarios, self.memoria)
+        sala = Sala(codigo, config, self.juez, self.diccionarios, self.memoria, self.registro, lambda: self.pausadas)
         self.salas[codigo] = sala
         if config.validacion == "ollama" and self.juez is not None:
             # que el modelo esté cargado para cuando termine la primera ronda
@@ -267,6 +323,8 @@ class Salas:
         """Borra las salas sin nadie conectado y sin movimiento hace `horas`."""
         limite = time.time() - horas * 3600
         for codigo, sala in list(self.salas.items()):
-            if sala.ultima_actividad < limite and not any(sala.conexiones.values()):
+            if sala.ultima_actividad < limite and not sala.con_gente:
+                if self.registro is not None and sala.registrada is not None:
+                    self.registro.cortar(sala.registrada, sala.partida)
                 with contextlib.suppress(KeyError):
                     del self.salas[codigo]

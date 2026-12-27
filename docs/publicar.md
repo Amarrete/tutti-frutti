@@ -64,7 +64,12 @@ Si querés llevarte las palabras que ya juzgó, copiá `C:\Development\Python\tu
 ```bash
 TUTTI_OLLAMA=http://192.168.1.94:11434
 TUTTI_OLLAMA_MODELO=llama3.1:8b
+TUTTI_CF_EQUIPO=hugavi
+TUTTI_CF_AUD=
+TUTTI_ADMINS=
 ```
+
+`TUTTI_ADMINS` son los mails que pueden abrir la página de administración, separados por coma: los mismos con los que se entra por Access. `TUTTI_CF_AUD` se completa en el paso 4; mientras esté vacío, comentá también `TUTTI_CF_EQUIPO` con un `#`, porque van juntos. Sin esos datos el juego anda igual, pero nadie entra a la administración y no se guardan los mails.
 
 `/etc/systemd/system/tutti-frutti.service`:
 
@@ -79,8 +84,10 @@ User=tutti
 Group=tutti
 WorkingDirectory=/opt/tutti-frutti/app
 EnvironmentFile=/etc/tutti-frutti.env
+ExecStartPre=+/opt/tutti-frutti/app/herramientas/actualizar.sh
 ExecStart=/opt/tutti-frutti/venv/bin/python -m tutti_frutti.servidor --host 127.0.0.1 --puerto 8000 --memoria /opt/tutti-frutti/datos/memoria.sqlite
 Restart=on-failure
+TimeoutStartSec=10min
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
@@ -98,6 +105,8 @@ journalctl -u tutti-frutti -n 20     # "Modelo ... cargado en Ollama" y "Uvicorn
 curl -sI localhost:8000 | head -1    # HTTP/1.1 200 OK
 ```
 
+`ExecStartPre` es para el botón *Actualizar y reiniciar* (ver *Mantenimiento*): el `+` hace que el script corra como root, con permiso para `git pull` e instalar. Si no hay una actualización pedida, no hace nada. `TimeoutStartSec` le da tiempo a la instalación.
+
 Si no arranca con `226/NAMESPACE`, al contenedor le falta *Nesting*: activalo, o sacá las líneas `Protect*`, `PrivateTmp` y `ReadWritePaths`.
 
 ## 4. La regla de Access (antes que el túnel)
@@ -109,6 +118,7 @@ En [one.dash.cloudflare.com](https://one.dash.cloudflare.com) (Zero Trust):
 3. **Duración de la sesión:** 1 mes.
 4. **Política:** nombre `Amigos`, acción *Allow*, *Include → Emails* con los mails de cada uno, incluidos el tuyo y el de Gaby. Si ya tenés el grupo de la familia del truco, podés sumarlo también.
 5. **Métodos de entrada:** *One-time PIN* (código por mail), y Google si querés.
+6. Guardá. En la aplicación, en *Overview* (o *Basic information*), copiá el **Application Audience (AUD) Tag**. En el contenedor, completá `TUTTI_CF_AUD=` con ese valor y `TUTTI_ADMINS=` con tu mail, descomentá `TUTTI_CF_EQUIPO` y corré `systemctl restart tutti-frutti`.
 
 Para sumar a alguien después: *Access → Applications → Tutti Frutti → Policies → Amigos*.
 
@@ -166,7 +176,32 @@ curl -m 3 -k https://<IP del nodo>:8006           # timeout: bloqueado
 
 ## Mantenimiento
 
-**Actualizar**, desde la consola del contenedor y cuando no esté jugando nadie (las salas viven en memoria: al reiniciar se pierden):
+**La página de administración:** entrando con un mail de `TUTTI_ADMINS`, arriba a la derecha aparece *Administración* (`https://tutti.hugavi.com/#/admin`). Muestra:
+
+- las partidas en juego, con el apodo y el mail de cada uno, y las salas que esperan para empezar;
+- las partidas jugadas hoy, esta semana, la pasada, este mes y el pasado, un gráfico por día, semana o mes, quiénes juegan y con qué reglas. Se cuentan desde la versión 0.3.0: antes no se guardaban.
+
+**Actualizar desde la página:** *Actualizar y reiniciar*, con *Instalar la versión nueva* tildado.
+
+- Desde ese momento no se crean salas ni se empiezan partidas, y todos ven un aviso.
+- Se espera a que terminen las partidas en juego (y 45 segundos más, para mirar el resultado). Si en una se desconectaron todos, se la espera 2 minutos. *Reiniciar ya, sin esperar* las corta.
+- Las salas que esperan para empezar se pierden: viven en memoria.
+- El servidor se cierra con el código 3 y systemd lo vuelve a levantar. Antes, `herramientas/actualizar.sh` hace `git pull` e instala. Si falla, vuelve a la versión anterior. El resultado se ve en la misma página.
+
+Instala lo que esté en GitHub: primero hay que hacer el push.
+
+**Si el contenedor ya estaba instalado con una versión anterior a la 0.3.0**, hay que prepararlo una sola vez, cuando no esté jugando nadie:
+
+```bash
+cd /opt/tutti-frutti/app && git pull
+/opt/tutti-frutti/venv/bin/pip install -e ".[servidor]"
+nano /etc/tutti-frutti.env      # agregar TUTTI_CF_EQUIPO, TUTTI_CF_AUD y TUTTI_ADMINS (pasos 3 y 4)
+nano /etc/systemd/system/tutti-frutti.service      # agregar ExecStartPre=+… antes de ExecStart, y TimeoutStartSec=10min
+systemctl daemon-reload
+systemctl restart tutti-frutti
+```
+
+**Actualizar a mano**, desde la consola del contenedor y cuando no esté jugando nadie:
 
 ```bash
 cd /opt/tutti-frutti/app && git pull
@@ -174,13 +209,14 @@ cd /opt/tutti-frutti/app && git pull
 systemctl restart tutti-frutti
 ```
 
-**Backups:** en Proxmox, *Datacenter → Backup*, con el contenedor `tutti-frutti`. Lo único que vale la pena guardar es `/opt/tutti-frutti/datos/memoria.sqlite`.
+**Backups:** en Proxmox, *Datacenter → Backup*, con el contenedor `tutti-frutti`. Lo que vale la pena guardar está en `/opt/tutti-frutti/datos/`: `memoria.sqlite` (palabras juzgadas) y `partidas.sqlite` (partidas jugadas, con los mails de los jugadores).
 
 **Si algo falla:**
 
 | Qué mirar | Comando |
 |---|---|
 | El juego | `journalctl -u tutti-frutti -f` |
+| La última actualización | `cat /opt/tutti-frutti/datos/actualizacion.json` |
 | El túnel | `systemctl status cloudflared`, o el estado del túnel en Zero Trust |
 | ¿Responde adentro? | `curl -sI localhost:8000` |
 | ¿Llega a Ollama? | `curl -s http://192.168.1.94:11434/api/tags` |

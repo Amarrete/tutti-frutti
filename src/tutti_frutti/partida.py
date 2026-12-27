@@ -40,6 +40,7 @@ class Jugador:
     token: str
     es_gm: bool = False
     juega: bool = True
+    email: str | None = None  # el que verificó Cloudflare Access; solo lo ve el administrador
     conectado: bool = False
     total: int = 0
 
@@ -83,7 +84,7 @@ class Partida:
 
     # ---------------------------------------------------------------- jugadores
 
-    def agregar_jugador(self, nombre: str, es_gm: bool = False) -> Jugador:
+    def agregar_jugador(self, nombre: str, es_gm: bool = False, email: str | None = None) -> Jugador:
         nombre = limpiar(nombre)[:24]
         if not nombre:
             raise ErrorJuego("Falta el nombre")
@@ -99,6 +100,7 @@ class Partida:
             token=secrets.token_urlsafe(16),
             es_gm=es_gm,
             juega=self.config.gm_juega or not es_gm,
+            email=email,
         )
         self.jugadores[jugador.id] = jugador
         return jugador
@@ -122,6 +124,10 @@ class Partida:
         if self.fase not in ("espera", "final"):
             raise ErrorJuego("No se puede salir en medio de la partida")
         del self.jugadores[jugador_id]
+
+    @property
+    def en_curso(self) -> bool:
+        return self.fase not in ("espera", "final")
 
     @property
     def activos(self) -> list[Jugador]:
