@@ -23,6 +23,15 @@ En Proxmox: *Create CT*.
 - **Red:** DHCP en `vmbr0`, o una IP fija de la LAN.
 - **Nombre:** `tutti-frutti`.
 
+**Entrar por SSH desde la PC** (opcional: es más fácil copiar y pegar). Debian no deja entrar a root con contraseña, así que hay que copiar las claves que ya entran al host de Proxmox. En la consola del nodo (`<CTID>` es el número del contenedor):
+
+```bash
+pct exec <CTID> -- mkdir -p -m 700 /root/.ssh
+pct push <CTID> /root/.ssh/authorized_keys /root/.ssh/authorized_keys --perms 600
+```
+
+Después, desde la PC: `ssh root@<IP del contenedor>`. Sin SSH, desde el nodo se entra con `pct enter <CTID>`.
+
 ## 2. El juego
 
 ```bash
