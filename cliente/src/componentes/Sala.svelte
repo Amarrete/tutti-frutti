@@ -8,6 +8,7 @@
   import Espera from './Espera.svelte';
   import Final from './Final.svelte';
   import Jugadores from './Jugadores.svelte';
+  import Marcador from './Marcador.svelte';
   import Ronda from './Ronda.svelte';
   import Resultados from './Resultados.svelte';
   import Validacion from './Validacion.svelte';
@@ -24,6 +25,7 @@
   const e = $derived(juego.estado);
   const yo = $derived(e?.jugadores.find((j) => j.id === e.yo));
   const enCurso = $derived(e && e.fase !== 'espera' && e.fase !== 'final');
+  const enRonda = $derived(enCurso && e.fase !== 'draft');
   let confirmando = $state(false);
   $effect(() => {
     if (!enCurso) confirmando = false;
@@ -42,8 +44,11 @@
 {:else if !e}
   <p class="cargando a-mano">…</p>
 {:else}
-  {#if !juego.conectado}<p class="banda" role="status">{t('reconectando')}</p>{/if}
-  {#if juego.error}<p class="banda error-banda" role="alert">{juego.error}</p>{/if}
+  <div class="fijo">
+    {#if !juego.conectado}<p class="banda" role="status">{t('reconectando')}</p>{/if}
+    {#if juego.error}<p class="banda error-banda" role="alert">{juego.error}</p>{/if}
+    {#if enRonda}<Marcador {e} />{/if}
+  </div>
 
   <div class="sala">
     <div class="principal">
@@ -108,11 +113,18 @@
   .principal {
     min-width: 0;
   }
-  .banda {
+  .fijo {
     position: sticky;
     top: 0;
     z-index: 20;
-    margin: 0 0 10px;
+    display: grid;
+    gap: 6px;
+  }
+  .fijo:not(:empty) {
+    margin-bottom: 14px;
+  }
+  .banda {
+    margin: 0;
     padding: 8px 14px;
     background: var(--amarillo);
     color: var(--texto);

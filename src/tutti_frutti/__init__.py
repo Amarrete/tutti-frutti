@@ -1,3 +1,3 @@
 """Tutti Frutti online: motor del juego, validación de respuestas y servidor."""
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"

@@ -11,15 +11,10 @@
 
   const sorteando = $derived(e.fase === 'sorteo');
   const cerrada = $derived(tiempo.ahora >= e.fin_escritura);
-  const quienBasta = $derived(e.jugadores.find((j) => j.id === e.basta_por));
 </script>
 
 <div class="ronda">
   <div class="tablero">
-    <div class="cabecera">
-      <p class="a-mano numero">{t('ronda', { n: e.ronda, total: e.rondas })}</p>
-      {#if sorteando}<p class="a-mano girando">{t('girando')}</p>{/if}
-    </div>
     <div class="aparatos" class:grande={sorteando}>
       <Rueda
         letras={e.letras_rueda}
@@ -38,11 +33,6 @@
         />
       {/if}
     </div>
-    {#if quienBasta}
-      <p class="aviso-basta" role="status">
-        {quienBasta.id === e.yo ? t('cantaste_basta') : t('canto_basta', { nombre: quienBasta.nombre })}
-      </p>
-    {/if}
   </div>
 
   {#if !sorteando}
@@ -65,17 +55,6 @@
   .tablero {
     display: grid;
     gap: 8px;
-  }
-  .cabecera {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-  }
-  .cabecera p {
-    margin: 0;
-    color: var(--papel);
-    font-size: 1.4rem;
-    text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
   }
   .aparatos {
     display: flex;
@@ -110,25 +89,6 @@
   @keyframes aparecer {
     from {
       transform: rotate(-20deg) scale(1.6);
-      opacity: 0;
-    }
-  }
-  .aviso-basta {
-    justify-self: center;
-    margin: 0;
-    padding: 6px 18px;
-    border: 3px solid var(--rojo);
-    border-radius: 6px;
-    background: rgb(251 247 234 / 0.92);
-    color: var(--rojo);
-    font-family: var(--f-sello);
-    font-size: 1.6rem;
-    transform: rotate(-2deg);
-    animation: sello 0.35s ease-out;
-  }
-  @keyframes sello {
-    from {
-      transform: rotate(-12deg) scale(2);
       opacity: 0;
     }
   }
