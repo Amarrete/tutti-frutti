@@ -6,6 +6,7 @@
   import { pantalla, t } from '../lib/idioma.svelte.js';
   import { consultarServidor } from '../lib/servidor.svelte.js';
   import Estadisticas from './Estadisticas.svelte';
+  import Palabras from './Palabras.svelte';
 
   let info = $state(null);
   let error = $state(null);
@@ -175,6 +176,7 @@
       </section>
 
       <Estadisticas />
+      <Palabras />
     {/if}
   {/if}
 </div>

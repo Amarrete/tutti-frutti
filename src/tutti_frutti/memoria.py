@@ -7,16 +7,22 @@ igual; si la votación lo cambia, la memoria se corrige.
 
 Las respuestas se guardan normalizadas (sin tildes ni mayúsculas), así que "Perú" y "peru" son la
 misma entrada. Las categorías inventadas por el game master no se guardan.
+
+Acá está también la lista de palabras bloqueadas por el administrador: no valen en ninguna categoría
+(salvo Insulto) y no se guardan. Se comparan enteras: bloquear una no bloquea sus variantes.
 """
 
 from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
-from .textos import normalizar
+from .categorias import SIN_BLOQUEO
+from .textos import limpiar, normalizar
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS palabras (
@@ -29,8 +35,17 @@ CREATE TABLE IF NOT EXISTS palabras (
     veces INTEGER NOT NULL DEFAULT 1,
     actualizada TEXT NOT NULL,
     PRIMARY KEY (idioma, categoria, clave)
-)
+);
+CREATE TABLE IF NOT EXISTS bloqueadas (
+    clave TEXT PRIMARY KEY,
+    texto TEXT NOT NULL,
+    desde TEXT NOT NULL
+);
 """
+
+
+def _ahora() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 class Memoria:
@@ -40,7 +55,9 @@ class Memoria:
         self._db = sqlite3.connect(str(archivo), check_same_thread=False)
         self._lock = threading.Lock()
         with self._lock, self._db:
-            self._db.execute(ESQUEMA)
+            self._db.executescript(ESQUEMA)
+            # en memoria, porque se mira por cada respuesta al cerrar la escritura
+            self._bloqueadas = frozenset(c for (c,) in self._db.execute("SELECT clave FROM bloqueadas"))
 
     def buscar(self, idioma: str, categoria: str, texto: str) -> bool | None:
         """True o False si ya se juzgó; None si es nueva.
@@ -61,8 +78,9 @@ class Memoria:
         return None
 
     def guardar(self, idioma: str, categoria: str, texto: str, valida: bool, fuente: str) -> None:
-        ahora = datetime.now(UTC).isoformat(timespec="seconds")
         with self._lock, self._db:
+            if self.bloqueada(categoria, texto):  # la bloquearon mientras se corregía la ronda
+                return
             self._db.execute(
                 """
                 INSERT INTO palabras (idioma, categoria, clave, texto, valida, fuente, veces, actualizada)
@@ -73,8 +91,47 @@ class Memoria:
                     -- una votación o un veredicto nuevo pisa la fuente; volver a usar la memoria, no
                     fuente = CASE WHEN excluded.fuente = 'memoria' THEN fuente ELSE excluded.fuente END
                 """,
-                (idioma, categoria, normalizar(texto), texto, int(valida), fuente, ahora),
+                (idioma, categoria, normalizar(texto), texto, int(valida), fuente, _ahora()),
             )
+
+    def todas(self) -> list[dict[str, Any]]:
+        campos = ("idioma", "categoria", "clave", "texto", "valida", "veces", "actualizada")
+        with self._lock:
+            filas = self._db.execute(f"SELECT {', '.join(campos)} FROM palabras").fetchall()
+        return [dict(zip(campos, f, strict=True)) for f in filas]
+
+    def olvidar(self, textos: Iterable[str]) -> None:
+        """Las borra de todas las categorías: la próxima vez que alguien las juegue se juzgan de nuevo."""
+        with self._lock, self._db:
+            self._db.executemany("DELETE FROM palabras WHERE clave = ?", [(normalizar(t),) for t in textos])
+
+    # ---------------------------------------------------------------- palabras bloqueadas
+
+    def bloqueada(self, categoria: str, texto: str) -> bool:
+        return categoria != SIN_BLOQUEO and normalizar(texto) in self._bloqueadas
+
+    def bloqueadas(self) -> list[dict[str, str]]:
+        with self._lock:
+            filas = self._db.execute("SELECT clave, texto FROM bloqueadas ORDER BY clave").fetchall()
+        return [{"clave": c, "texto": t} for c, t in filas]
+
+    def bloquear(self, textos: Iterable[str]) -> None:
+        nuevas = {normalizar(t): limpiar(t) for t in textos if normalizar(t)}
+        with self._lock, self._db:
+            self._db.executemany(
+                "INSERT OR IGNORE INTO bloqueadas (clave, texto, desde) VALUES (?, ?, ?)",
+                [(clave, texto, _ahora()) for clave, texto in nuevas.items()],
+            )
+            self._db.executemany(
+                "DELETE FROM palabras WHERE clave = ? AND categoria != ?", [(clave, SIN_BLOQUEO) for clave in nuevas]
+            )
+            self._bloqueadas |= nuevas.keys()
+
+    def desbloquear(self, textos: Iterable[str]) -> None:
+        claves = {normalizar(t) for t in textos}
+        with self._lock, self._db:
+            self._db.executemany("DELETE FROM bloqueadas WHERE clave = ?", [(c,) for c in claves])
+            self._bloqueadas -= claves
 
     def cantidad(self) -> int:
         with self._lock:

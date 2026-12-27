@@ -41,7 +41,7 @@ class Sala:
         pausadas: Callable[[], bool] = lambda: False,
     ):
         self.codigo = codigo
-        self.partida = Partida(config)
+        self.partida = Partida(config, bloqueada=memoria.bloqueada if memoria else lambda c, t: False)
         self.juez = juez
         self.diccionarios = diccionarios
         self.memoria = memoria
@@ -143,6 +143,7 @@ class Sala:
                     raise ErrorJuego("Mensaje desconocido")
             self._revisar_validacion()
             await self._recordar()
+            await self._registrar_ronda()
             await self.registrar()
         await self._echar()
         await self.difundir()
@@ -179,6 +180,18 @@ class Sala:
                 await asyncio.to_thread(getattr(self.registro, accion), pid, p)
         except Exception:
             bitacora.exception("No se pudo guardar en el registro de partidas")
+
+    async def _registrar_ronda(self) -> None:
+        """Al cerrar una ronda, guarda en el registro qué puso cada uno en cada categoría."""
+        p = self.partida
+        if not p.jugadas:
+            return
+        if self.registro is not None and self.registrada is not None:
+            try:
+                await asyncio.to_thread(self.registro.ronda, self.registrada, p, p.bloqueada)
+            except Exception:
+                bitacora.exception("No se pudo guardar la ronda en el registro de partidas")
+        p.jugadas = []
 
     async def _recordar(self) -> None:
         """Al cerrar una ronda, guarda en la memoria cómo terminó cada respuesta."""

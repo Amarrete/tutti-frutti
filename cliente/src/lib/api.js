@@ -31,6 +31,9 @@ export const api = {
   admin: () => pedir('GET', '/api/admin'),
   estadisticas: (periodo, tz, offset) =>
     pedir('GET', `/api/admin/estadisticas?${new URLSearchParams({ periodo, tz, offset })}`),
+  palabras: (buscar, filtro) => pedir('GET', `/api/admin/palabras?${new URLSearchParams({ buscar, filtro })}`),
+  /** accion: olvidar, bloquear o desbloquear */
+  cambiarPalabras: (accion, palabras) => pedir('POST', `/api/admin/palabras/${accion}`, { palabras }),
   pedirReinicio: (actualizar, ya = false) => pedir('POST', '/api/admin/reinicio', { actualizar, ya }),
   cancelarReinicio: () => pedir('DELETE', '/api/admin/reinicio'),
 };

@@ -63,8 +63,9 @@ src/tutti_frutti/
 ├── letras.py            Letras de la rueda según el idioma
 ├── textos.py            Tildes opcionales, mayúsculas y espacios
 ├── memoria.py           Palabras ya juzgadas (SQLite)
-├── registro.py          Partidas jugadas (SQLite)
-├── estadisticas.py      Cuánto se juega, para la administración
+├── registro.py          Partidas jugadas y qué puso cada uno en cada ronda (SQLite)
+├── estadisticas.py      Cuánto se juega y en qué categorías, para la administración
+├── palabras.py          Ver, olvidar y bloquear palabras, para la administración
 ├── puntaje.py           20 / 10 / 5 / 0, modo moderno y penalización del Basta
 ├── partida.py           La partida: fases, draft, rondas, reloj de arena, votos
 ├── validacion/          Prechequeo, Democracia, Ollama y diccionario (Hunspell)
@@ -76,6 +77,10 @@ tests/
 
 **Memoria de palabras.** Al cerrar cada ronda se guarda en `datos/memoria.sqlite` si cada respuesta terminó válida o inválida, por idioma y categoría (sin tildes ni mayúsculas). Con Ollama o diccionario, primero se busca ahí y solo lo nuevo se consulta. Lo que sale de la memoria se puede impugnar, y si la votación lo cambia, la memoria se corrige.
 
-**Administración.** En `#/admin`, solo para los mails de `TUTTI_ADMINS` verificados por Cloudflare Access: partidas en juego, estadísticas y actualización del servidor. Ver `docs/publicar.md`. Para publicar una versión nueva hay que subir el número en `pyproject.toml`, `src/tutti_frutti/__init__.py` y `cliente/package.json`, y después `npm run build`.
+**Registro de partidas.** En `datos/partidas.sqlite` queda cada partida con sus participantes y, al cerrar cada ronda, qué puso cada uno en cada categoría (también las inventadas, las vacías y lo que no valió). De ahí salen las categorías más jugadas y las más fáciles: en cuántas de las veces que a alguien le tocó llenarla puso al menos una respuesta válida.
+
+**Palabras no deseadas.** Desde la administración se puede *olvidar* una palabra (se borra; si se vuelve a jugar, se juzga de nuevo) o *bloquear* (se borra y no vale nunca más, salvo en la categoría Insulto). Se compara la palabra entera, sin tildes ni mayúsculas: bloquear una no bloquea su plural. En el registro se borra el texto pero no la fila, así que las estadísticas no cambian.
+
+**Administración.** En `#/admin`, solo para los mails de `TUTTI_ADMINS` verificados por Cloudflare Access: partidas en juego, estadísticas, palabras guardadas y actualización del servidor. Ver `docs/publicar.md`. Para publicar una versión nueva hay que subir el número en `pyproject.toml`, `src/tutti_frutti/__init__.py` y `cliente/package.json`, y después `npm run build`.
 
 Las salas viven en memoria: si se reinicia el servidor, las partidas en curso se pierden. Una sala sin nadie conectado se borra a las 6 horas.

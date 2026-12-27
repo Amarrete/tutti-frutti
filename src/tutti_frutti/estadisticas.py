@@ -1,4 +1,5 @@
-"""Estadísticas para la página de administración: cuánto se juega, cuándo, quiénes y con qué reglas.
+"""Estadísticas para la página de administración: cuánto se juega, cuándo, quiénes, con qué reglas y en qué
+categorías.
 
 Los días se cuentan en la zona horaria de quien mira, y cada partida cuenta en el día en que empezó.
 """
@@ -11,6 +12,7 @@ from datetime import UTC, date, datetime, timedelta, timezone, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .categorias import publica
 from .registro import Registro
 
 PERIODOS = {"dia": 30, "semana": 26, "mes": 12}  # cuántas barras tiene cada vista
@@ -73,6 +75,8 @@ def calcular(
         (datetime.fromisoformat(p["fin"]) - datetime.fromisoformat(p["inicio"])).total_seconds() / 60 for p in ventana
     ]
     jugadores = _jugadores(ventana)
+    b = barras[0]
+    ventana_utc = datetime(b.year, b.month, b.day, tzinfo=tz).astimezone(UTC).isoformat(timespec="seconds")
     return {
         "contador": {
             "hoy": entre(hoy),
@@ -95,6 +99,10 @@ def calcular(
         "reglas": {r: dict(Counter(p["config"].get(r) for p in ventana).most_common()) for r in REGLAS}
         if ventana
         else {},
+        # todas las rondas puntuadas, también las de partidas que no se terminaron
+        "categorias": [
+            {**c, "categoria": publica(c["categoria"], c["nombre"])} for c in registro.categorias(ventana_utc)
+        ],
     }
 
 

@@ -2,6 +2,7 @@
   // Cuánto se juega, quiénes y con qué reglas. Los días son los del reloj de quien mira.
   import { api } from '../lib/api.js';
   import { pantalla, t } from '../lib/idioma.svelte.js';
+  import CategoriasJugadas from './CategoriasJugadas.svelte';
 
   const PERIODOS = ['dia', 'semana', 'mes'];
   const REGLAS = {
@@ -157,6 +158,7 @@
     {:else}
       <p class="nota">{t('sin_partidas')}</p>
     {/if}
+    <CategoriasJugadas categorias={d.categorias} />
   {/if}
 </section>
 

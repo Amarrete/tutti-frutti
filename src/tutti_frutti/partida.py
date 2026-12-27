@@ -19,7 +19,7 @@ from .categorias import BANCO, MAXIMO, POR_ID, Categoria, propia
 from .config import Config
 from .letras import letras_de_la_rueda, sortear
 from .puntaje import Clave, Hoja, puntuar
-from .textos import limpiar
+from .textos import limpiar, normalizar
 from .validacion import prechequear
 from .validacion.democracia import Votacion
 
@@ -55,11 +55,30 @@ class Jugador:
         }
 
 
+@dataclass
+class Jugada:
+    """Lo que puso un jugador en una categoría, para las estadísticas. Sin texto: la dejó vacía."""
+
+    jugador: str
+    categoria: str  # id del banco; las inventadas, "propia:" y el nombre normalizado
+    nombre: str | None  # solo de las inventadas
+    texto: str | None
+    valida: bool
+    fuente: str  # vacia, descartada, bloqueada, votos, aceptada, ollama, diccionario o memoria
+
+
 class Partida:
-    def __init__(self, config: Config, rng: random.Random | None = None, reloj: Callable[[], float] = time.time):
+    def __init__(
+        self,
+        config: Config,
+        rng: random.Random | None = None,
+        reloj: Callable[[], float] = time.time,
+        bloqueada: Callable[[str, str], bool] = lambda categoria, texto: False,
+    ):
         self.config = config
         self.rng = rng or random.Random()
         self.reloj = reloj
+        self.bloqueada = bloqueada  # (categoría, texto): si el administrador no la deja usar
         self.jugadores: dict[str, Jugador] = {}
         self.fase = "espera"
         self.categorias: list[Categoria] = []
@@ -74,7 +93,9 @@ class Partida:
         self.veredictos: dict[Clave, bool | None] = {}  # prechequeo + método automático
         self.fuentes: dict[Clave, str] = {}  # de dónde salió cada veredicto automático (memoria, ollama...)
         self.confirmadas: list[tuple[str, str, bool, str]] = []  # (categoría, texto, válida, fuente) para la memoria
+        self.jugadas: list[Jugada] = []  # la última ronda puntuada, entera, para el registro
         self.descartadas: set[Clave] = set()  # las que el prechequeo ya invalidó
+        self.prohibidas: set[Clave] = set()  # de esas, las que son palabras bloqueadas
         self.impugnadas: set[Clave] = set()
         self.votacion = Votacion()
         self.validando = False  # el servidor está esperando a Ollama o al diccionario
@@ -249,6 +270,7 @@ class Partida:
         self.veredictos = {}
         self.fuentes = {}
         self.descartadas = set()
+        self.prohibidas = set()
         self.impugnadas = set()
         self.votacion = Votacion()
         self.listos = set()
@@ -297,6 +319,12 @@ class Partida:
     def _cerrar_escritura(self) -> None:
         self.fin_escritura = min(self.fin_escritura, self.reloj())
         self.veredictos = prechequear(self.respuestas, self.letra or "")
+        self.prohibidas = {
+            (j, c, i)
+            for (j, c, i), v in self.veredictos.items()
+            if v is None and self.bloqueada(c, self.respuestas[j][c][i])
+        }
+        self.veredictos |= dict.fromkeys(self.prohibidas, False)
         self.descartadas = {c for c, v in self.veredictos.items() if v is False}
         self.validando = self.config.validacion != "democracia" and bool(self.pendientes_automaticos())
         self.fase = "validacion"
@@ -321,6 +349,8 @@ class Partida:
         self.validando = False
 
     def fuente_final(self, clave: Clave) -> str:
+        if clave in self.descartadas:
+            return "bloqueada" if clave in self.prohibidas else "descartada"
         if self.a_votacion(clave):
             return "votos" if self.votacion.votos.get(clave) else "aceptada"
         return self.fuentes.get(clave, self.config.validacion)
@@ -386,6 +416,7 @@ class Partida:
             for clave in self.veredictos
             if clave not in self.descartadas
         ]
+        self.jugadas = self._jugadas(validez)
         self.hojas = puntuar(
             [j.id for j in self.activos],
             [c.id for c in self.categorias],
@@ -400,6 +431,21 @@ class Partida:
             {"ronda": self.ronda, "letra": self.letra, "puntos": {j: h.total for j, h in self.hojas.items()}}
         )
         self.fase = "resultados"
+
+    def _jugadas(self, validez: dict[Clave, bool]) -> list[Jugada]:
+        jugadas = []
+        for categoria in self.categorias:
+            inventada = categoria.id not in POR_ID
+            cat = f"propia:{normalizar(categoria.es)}" if inventada else categoria.id
+            nombre = categoria.es if inventada else None
+            for j in self.activos:
+                claves = [(j.id, categoria.id, i) for i, t in enumerate(self.respuestas[j.id][categoria.id]) if t]
+                if not claves:
+                    jugadas.append(Jugada(j.id, cat, nombre, None, False, "vacia"))
+                for clave in claves:
+                    texto = self.respuestas[j.id][categoria.id][clave[2]]
+                    jugadas.append(Jugada(j.id, cat, nombre, texto, validez[clave], self.fuente_final(clave)))
+        return jugadas
 
     def siguiente(self, por: str) -> None:
         self._gm(por)
@@ -481,6 +527,7 @@ class Partida:
                     "clave": list(clave),
                     "texto": self.respuestas[clave[0]][clave[1]][clave[2]],
                     "descartada": clave in self.descartadas,
+                    "bloqueada": clave in self.prohibidas,
                     "automatico": self.veredictos[clave],
                     "fuente": self.fuentes.get(clave),
                     "impugnada": clave in self.impugnadas,

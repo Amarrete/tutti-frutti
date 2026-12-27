@@ -188,7 +188,9 @@ curl -m 3 -k https://<IP del nodo>:8006           # timeout: bloqueado
 **La página de administración:** entrando con un mail de `TUTTI_ADMINS`, arriba a la derecha aparece *Administración* (`https://tutti.hugavi.com/#/admin`). Muestra:
 
 - las partidas en juego, con el apodo y el mail de cada uno, y las salas que esperan para empezar;
-- las partidas jugadas hoy, esta semana, la pasada, este mes y el pasado, un gráfico por día, semana o mes, quiénes juegan y con qué reglas. Se cuentan desde la versión 0.3.0: antes no se guardaban.
+- las partidas jugadas hoy, esta semana, la pasada, este mes y el pasado, un gráfico por día, semana o mes, quiénes juegan y con qué reglas. Se cuentan desde la versión 0.3.0: antes no se guardaban;
+- las categorías más jugadas, las más fáciles y las más difíciles, desde la versión 0.4.0;
+- las palabras guardadas, para buscarlas, olvidarlas o bloquearlas. Una palabra bloqueada no vale en ninguna categoría, salvo en Insulto.
 
 **Actualizar desde la página:** *Actualizar y reiniciar*, con *Instalar la versión nueva* tildado.
 
@@ -218,7 +220,7 @@ cd /opt/tutti-frutti/app && git pull
 systemctl restart tutti-frutti
 ```
 
-**Backups:** en Proxmox, *Datacenter → Backup*, con el contenedor `tutti-frutti`. Lo que vale la pena guardar está en `/opt/tutti-frutti/datos/`: `memoria.sqlite` (palabras juzgadas) y `partidas.sqlite` (partidas jugadas, con los mails de los jugadores).
+**Backups:** en Proxmox, *Datacenter → Backup*, con el contenedor `tutti-frutti`. Lo que vale la pena guardar está en `/opt/tutti-frutti/datos/`: `memoria.sqlite` (palabras juzgadas y bloqueadas) y `partidas.sqlite` (partidas jugadas, con los mails de los jugadores y lo que puso cada uno).
 
 **Si algo falla:**
 

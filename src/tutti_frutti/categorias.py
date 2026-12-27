@@ -57,6 +57,14 @@ BANCO: tuple[Categoria, ...] = (
 
 CLASICAS: tuple[str, ...] = tuple(c.id for c in BANCO[:10])
 POR_ID: dict[str, Categoria] = {c.id: c for c in BANCO}
+SIN_BLOQUEO = "insulto"  # en esta categoría las palabras bloqueadas valen: de eso se trata
+
+
+def publica(id_: str, nombre: str | None = None) -> dict:
+    """Los nombres de una categoría guardada, que puede ser inventada o ya no estar en el banco."""
+    if id_ in POR_ID:
+        return POR_ID[id_].publica()
+    return propia(id_, nombre or id_).publica()
 
 
 def propia(id_: str, nombre: str) -> Categoria:

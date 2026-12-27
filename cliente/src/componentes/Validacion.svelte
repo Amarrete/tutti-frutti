@@ -14,7 +14,7 @@
   const automatico = $derived(e.config.validacion !== 'democracia');
 
   function estado(r) {
-    if (r.descartada) return { clase: 'mal', texto: t('descartada') };
+    if (r.descartada) return { clase: 'mal', texto: r.bloqueada ? t('palabra_bloqueada') : t('descartada') };
     if (r.en_votacion) return { clase: 'duda', texto: r.impugnada ? t('impugnada') : t('en_votacion') };
     const fuente = r.fuente ? t(`fuente_${r.fuente}`) : '';
     return { clase: r.automatico ? 'bien' : 'mal', texto: fuente };

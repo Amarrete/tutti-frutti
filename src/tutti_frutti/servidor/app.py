@@ -19,12 +19,12 @@ from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSock
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .. import __version__
+from .. import __version__, palabras
 from ..categorias import BANCO, CLASICAS, MAXIMO, MINIMO
 from ..config import Config, ErrorConfig
 from ..estadisticas import PERIODOS, calcular, zona
 from ..memoria import Memoria
-from ..partida import ErrorJuego
+from ..partida import MAX_LARGO, ErrorJuego
 from ..registro import Registro
 from ..validacion.diccionario import Diccionarios
 from ..validacion.ollama import JuezOllama
@@ -60,6 +60,10 @@ class SalaPedida(Nombre):
 class PedidoReinicio(BaseModel):
     actualizar: bool = False
     ya: bool = False  # sin esperar a las partidas en juego
+
+
+class Palabras(BaseModel):
+    palabras: list[Annotated[str, Field(max_length=2 * MAX_LARGO)]] = Field(min_length=1, max_length=200)
 
 
 def correo(request: Request) -> str | None:
@@ -189,6 +193,32 @@ def crear_app(
         if periodo not in PERIODOS:
             raise HTTPException(422, "periodo tiene que ser dia, semana o mes")
         return calcular(registro, periodo, zona(tz, offset))
+
+    def con_memoria() -> Memoria:
+        if memoria is None:
+            raise HTTPException(404, "La memoria de palabras está apagada")
+        return memoria
+
+    @app.get("/api/admin/palabras")
+    def ver_palabras(_admin: Admin, buscar: str = "", filtro: str = "todas") -> dict:
+        if filtro not in palabras.FILTROS:
+            raise HTTPException(422, "filtro tiene que ser todas, validas o invalidas")
+        return palabras.listar(con_memoria(), registro, buscar, filtro)
+
+    @app.post("/api/admin/palabras/olvidar")
+    def olvidar_palabras(pedido: Palabras, _admin: Admin) -> dict:
+        palabras.olvidar(con_memoria(), registro, pedido.palabras)
+        return {}
+
+    @app.post("/api/admin/palabras/bloquear")
+    def bloquear_palabras(pedido: Palabras, _admin: Admin) -> dict:
+        palabras.bloquear(con_memoria(), registro, pedido.palabras)
+        return {}
+
+    @app.post("/api/admin/palabras/desbloquear")
+    def desbloquear_palabras(pedido: Palabras, _admin: Admin) -> dict:
+        con_memoria().desbloquear(pedido.palabras)
+        return {}
 
     @app.post("/api/admin/reinicio")
     async def pedir_reinicio(pedido: PedidoReinicio, admin: Admin) -> dict:
